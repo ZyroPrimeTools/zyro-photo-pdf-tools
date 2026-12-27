@@ -128,10 +128,17 @@ public final class FormPass {
                         "Black pen on plain white paper.")),
     };
 
+    /** Custom rule, validated and clamped so a bad input can never make
+     *  an impossible spec (min below max, sane KB and pixel ranges). */
     public static Preset customPreset(int minKb, int maxKb, int w, int h) {
+        int max = Math.max(5, Math.min(10240, maxKb));
+        int min = Math.max(0, Math.min(minKb, max - 1));
+        int cw = Math.max(10, Math.min(4000, w));
+        int ch = Math.max(10, Math.min(4000, h));
         return new Preset("custom", "Custom",
                 "Your own rule from the advertisement.",
-                photo(minKb, maxKb, w, h, "Follow your advertisement background rule."));
+                photo(min, max, cw, ch,
+                        "Follow your advertisement background rule."));
     }
 
     // ---- Checker ----
@@ -145,9 +152,13 @@ public final class FormPass {
         }
     }
 
+    /** Complete JPEG only: SOI at the start AND EOI (FF D9) at the end,
+     *  so a truncated file can never pass the checker as a valid JPG. */
     public static boolean isJpeg(byte[] b) {
         return b != null && b.length > 3
-                && (b[0] & 0xFF) == 0xFF && (b[1] & 0xFF) == 0xD8;
+                && (b[0] & 0xFF) == 0xFF && (b[1] & 0xFF) == 0xD8
+                && (b[b.length - 2] & 0xFF) == 0xFF
+                && (b[b.length - 1] & 0xFF) == 0xD9;
     }
 
     /** Verify a produced file against its spec. Background stays a human reminder. */
@@ -179,7 +190,8 @@ public final class FormPass {
         out.add(new Check("Dimensions", dimsOk, w + " x " + h + " px (rule: " + dimsRule + ")"));
 
         boolean fmtOk = isJpeg(bytes);
-        out.add(new Check("Format", fmtOk, fmtOk ? "JPG" : "Not a JPG file"));
+        out.add(new Check("Format", fmtOk,
+                fmtOk ? "JPG" : "Not a complete JPG file"));
         return out;
     }
 
@@ -195,15 +207,29 @@ public final class FormPass {
      * into a form's minimum-size range without hurting quality.
      */
     public static byte[] padJpegTo(byte[] jpeg, long targetBytes) {
-        if (!isJpeg(jpeg) || jpeg.length >= targetBytes) return jpeg;
+        return padJpegTo(jpeg, targetBytes, Long.MAX_VALUE);
+    }
+
+    /**
+     * Pad toward targetBytes but NEVER past maxBytes: the effective target
+     * is clamped to the form maximum, segments are sized to land exactly,
+     * and a remainder under 4 bytes (smaller than the smallest legal COM
+     * segment) is left unpadded instead of overshooting the maximum.
+     */
+    public static byte[] padJpegTo(byte[] jpeg, long targetBytes, long maxBytes) {
+        if (!isJpeg(jpeg)) return jpeg;
+        long target = Math.min(targetBytes, maxBytes);
+        if (jpeg.length >= target) return jpeg;
+        long remaining = target - jpeg.length;
+        if (remaining < 4) return jpeg; // cannot pad exactly; stay under max
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         out.write(jpeg[0]); out.write(jpeg[1]); // SOI
-        long remaining = targetBytes - jpeg.length;
         byte[] note = "Zyro Form Pass".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
         while (remaining > 0) {
             // Each COM segment: FF FE + 2-byte length (includes length bytes) + payload.
             long segTotal = Math.min(remaining, 65535L);
-            if (segTotal < 4) segTotal = 4; // smallest legal segment; may overshoot by <4 bytes
+            long left = remaining - segTotal;
+            if (left > 0 && left < 4) segTotal -= (4 - left); // land exactly
             int payload = (int) segTotal - 4;
             out.write(0xFF); out.write(0xFE);
             int len = payload + 2;
