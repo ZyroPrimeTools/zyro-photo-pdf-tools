@@ -1,0 +1,163 @@
+package com.zyro.phototools;
+
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Pure update rules (no Android imports, unit tested on the JVM):
+ * GitHub Releases parsing, version comparison and the
+ * never-download-the-same-update-twice decision.
+ *
+ * Release format (see README + .github/workflows/build-release.yml):
+ * tag "v2.1.0", body contains a line "versionCode: 12", and one .apk asset.
+ */
+public final class UpdateLogic {
+    private UpdateLogic() {}
+
+    public static final String REPO = "ZyroPrimeTools/zyro-photo-pdf-tools";
+    public static final String LATEST_API =
+            "https://api.github.com/repos/" + REPO + "/releases/latest";
+
+    public static final class Release {
+        public String tag = "";        // v2.1.0
+        public String versionName = ""; // 2.1.0
+        public int versionCode = -1;
+        public String apkUrl = "";
+        public String apkName = "";
+        public long apkSize = -1;
+        public String notes = "";
+
+        public boolean usable() {
+            return versionCode > 0 && apkUrl.startsWith("https://")
+                    && apkName.toLowerCase().endsWith(".apk");
+        }
+    }
+
+    public enum Decision {
+        UP_TO_DATE,       // remote is not newer
+        DOWNLOAD,         // newer and not downloaded yet
+        ALREADY_DOWNLOADED // newer, same file already on the phone: install, never re-download
+    }
+
+    /** The no-redownload rule in one place. */
+    public static Decision decide(int currentCode, int remoteCode,
+                                  int downloadedCode, boolean downloadedFileValid) {
+        if (remoteCode <= currentCode) return Decision.UP_TO_DATE;
+        if (downloadedCode == remoteCode && downloadedFileValid) {
+            return Decision.ALREADY_DOWNLOADED;
+        }
+        return Decision.DOWNLOAD;
+    }
+
+    /** Compare dotted versions: negative, zero or positive. Leading v allowed. */
+    public static int compareVersions(String a, String b) {
+        int[] pa = parts(a), pb = parts(b);
+        for (int i = 0; i < Math.max(pa.length, pb.length); i++) {
+            int x = i < pa.length ? pa[i] : 0;
+            int y = i < pb.length ? pb[i] : 0;
+            if (x != y) return x < y ? -1 : 1;
+        }
+        return 0;
+    }
+
+    private static int[] parts(String v) {
+        if (v == null) return new int[0];
+        String s = v.trim();
+        if (s.startsWith("v") || s.startsWith("V")) s = s.substring(1);
+        int dash = s.indexOf('-');
+        if (dash >= 0) s = s.substring(0, dash);
+        String[] bits = s.split("\\.");
+        int[] out = new int[bits.length];
+        for (int i = 0; i < bits.length; i++) {
+            try { out[i] = Integer.parseInt(bits[i].replaceAll("[^0-9]", "")); }
+            catch (Exception e) { out[i] = 0; }
+        }
+        return out;
+    }
+
+    /** Parse the GitHub "latest release" JSON without a JSON library. */
+    public static Release parseRelease(String json) {
+        Release r = new Release();
+        if (json == null) return r;
+        r.tag = jsonString(json, "tag_name");
+        r.versionName = r.tag.startsWith("v") ? r.tag.substring(1) : r.tag;
+        String body = jsonString(json, "body");
+        r.notes = body;
+        Matcher m = Pattern.compile("versionCode\\s*[:=]\\s*(\\d+)")
+                .matcher(body);
+        if (m.find()) {
+            try { r.versionCode = Integer.parseInt(m.group(1)); }
+            catch (Exception ignored) { }
+        }
+        // Walk asset objects; take the first .apk asset.
+        Matcher assets = Pattern.compile(
+                "\"name\"\\s*:\\s*\"([^\"]+)\"[\\s\\S]*?"
+                        + "\"browser_download_url\"\\s*:\\s*\"([^\"]+)\"")
+                .matcher(json);
+        while (assets.find()) {
+            String name = unescape(assets.group(1));
+            if (name.toLowerCase().endsWith(".apk")) {
+                r.apkName = name;
+                r.apkUrl = unescape(assets.group(2));
+                break;
+            }
+        }
+        if (!r.apkName.isEmpty()) {
+            // Size of that asset: the "size" number before its download URL.
+            int urlAt = json.indexOf(r.apkUrl.replace("/", "\\/"));
+            if (urlAt < 0) urlAt = json.indexOf(r.apkUrl);
+            if (urlAt > 0) {
+                Matcher sizes = Pattern.compile("\"size\"\\s*:\\s*(\\d+)")
+                        .matcher(json.substring(0, urlAt));
+                long last = -1;
+                while (sizes.find()) {
+                    try { last = Long.parseLong(sizes.group(1)); }
+                    catch (Exception ignored) { }
+                }
+                r.apkSize = last;
+            }
+        }
+        return r;
+    }
+
+    static String jsonString(String json, String key) {
+        Matcher m = Pattern.compile(
+                "\"" + Pattern.quote(key) + "\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"")
+                .matcher(json);
+        return m.find() ? unescape(m.group(1)) : "";
+    }
+
+    static String unescape(String s) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '\\' && i + 1 < s.length()) {
+                char n = s.charAt(++i);
+                switch (n) {
+                    case 'n': out.append('\n'); break;
+                    case 'r': out.append('\r'); break;
+                    case 't': out.append('\t'); break;
+                    case 'u':
+                        if (i + 4 < s.length()) {
+                            try {
+                                out.append((char) Integer.parseInt(
+                                        s.substring(i + 1, i + 5), 16));
+                                i += 4;
+                            } catch (Exception e) { out.append('u'); }
+                        } else out.append('u');
+                        break;
+                    default: out.append(n);
+                }
+            } else {
+                out.append(c);
+            }
+        }
+        return out.toString();
+    }
+
+    /** Background auto-check throttle: at most once per interval. */
+    public static boolean shouldAutoCheck(long lastCheckMs, long nowMs,
+                                          long intervalMs) {
+        return lastCheckMs <= 0 || nowMs - lastCheckMs >= intervalMs;
+    }
+}
