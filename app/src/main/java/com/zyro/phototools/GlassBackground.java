@@ -21,6 +21,7 @@ public class GlassBackground extends View {
     @Override protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         int w = getWidth(), h = getHeight();
+        if (w <= 0 || h <= 0) return; // zero-size: nothing to paint yet
         canvas.drawColor(Ui.BG);
         if (Ui.dark) {
             blob(canvas, w * 0.08f, h * 0.04f, w * 0.85f, Color.argb(150, 30, 64, 175));
@@ -36,6 +37,7 @@ public class GlassBackground extends View {
     }
 
     private void blob(Canvas canvas, float cx, float cy, float r, int color) {
+        if (r <= 0) return;
         int transparent = color & 0x00FFFFFF;
         paint.setShader(new RadialGradient(cx, cy, r,
                 new int[]{color, transparent}, new float[]{0f, 1f},
