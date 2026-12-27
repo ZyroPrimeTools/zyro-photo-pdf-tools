@@ -1,0 +1,7 @@
+# Never commit signing keys, build outputs or APKs
+signing/
+build/
+dist/
+*.keystore
+*.jks
+local.properties
