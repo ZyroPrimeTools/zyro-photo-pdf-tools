@@ -48,11 +48,40 @@ public final class Updater {
     public static final String KEY_DL_NAME = "update_downloaded_name";
     public static final String KEY_REMOTE_CODE = "update_remote_code";
     public static final String KEY_REMOTE_NAME = "update_remote_name";
-    public static final long AUTO_INTERVAL_MS = 6L * 60 * 60 * 1000;
+    public static final long AUTO_INTERVAL_MS = 15L * 60 * 1000;
+    public static final int NOTIFICATION_ID = 7001;
+    private static final String CHANNEL = "updates";
+
+    // Live update state, readable when Settings is opened mid-download.
+    public enum State { IDLE, CHECKING, DOWNLOADING, READY, FAILED }
+    private static volatile State state = State.IDLE;
+    private static volatile int statePercent = -1;
+    private static volatile long stateSpeed = 0;
+    private static volatile String stateVersion = "";
+    private static volatile String stateMessage = "";
+    private static final java.util.concurrent.atomic.AtomicBoolean RUNNING =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+
+    public static State state() { return state; }
+    public static int statePercent() { return statePercent; }
+    public static long stateSpeed() { return stateSpeed; }
+    public static String stateVersion() { return stateVersion; }
+    public static String stateMessage() { return stateMessage; }
+    public static boolean isRunning() { return RUNNING.get(); }
+
+    private static void setState(State st, int pct, String version, String msg) {
+        state = st; statePercent = pct;
+        if (version != null) stateVersion = version;
+        if (msg != null) stateMessage = msg;
+        if (st != State.DOWNLOADING) stateSpeed = 0;
+    }
 
     public interface Callback {
         void onStatus(String status);
         void onProgress(int percent); // -1 hides progress
+        /** Live download detail for the Settings progress bar. */
+        default void onDownloadProgress(int percent, long done, long total,
+                                        long speedBps) { }
         void onReadyToInstall(File apk, String versionName);
         void onUpToDate(String versionName);
         void onError(String message);
@@ -169,8 +198,17 @@ public final class Updater {
     public static void checkAndPrepare(Context ctx, boolean manual,
                                        Callback cb) {
         Context c = ctx.getApplicationContext();
+        if (!RUNNING.compareAndSet(false, true)) {
+            cb.onStatus(state == State.DOWNLOADING
+                    ? "Update is already downloading... " + statePercent + "%"
+                    : "Update check is already running...");
+            return;
+        }
         new Thread(() -> {
+            boolean downloadStarted = false;
+            String dlVersion = "";
             try {
+                setState(State.CHECKING, -1, null, "Checking for updates...");
                 cb.onStatus("Checking GitHub for updates...");
                 UpdateLogic.Release rel = fetchRelease(cb);
                 if (rel == null) return; // error already reported
@@ -180,6 +218,8 @@ public final class Updater {
                         .putString(KEY_REMOTE_NAME, rel.versionName)
                         .apply();
                 if (!rel.usable()) {
+                    setState(State.FAILED, -1, rel.versionName,
+                            "Latest release is not a usable update yet.");
                     cb.onError("Latest release is not a usable update yet.");
                     return;
                 }
@@ -190,6 +230,9 @@ public final class Updater {
                 UpdateLogic.Decision d = UpdateLogic.decide(
                         current, rel.versionCode, downloaded, valid);
                 if (d == UpdateLogic.Decision.UP_TO_DATE) {
+                    setState(State.IDLE, -1, rel.versionName,
+                            "You are on the latest version.");
+                    cancelNotification(c);
                     cb.onUpToDate(currentVersionName(c));
                     return;
                 }
@@ -197,17 +240,27 @@ public final class Updater {
                     // The owner's rule: never download the same update again.
                     cb.onStatus("Update " + rel.versionName
                             + " is already downloaded. No need to download again.");
+                    setState(State.READY, 100, rel.versionName,
+                            "Update ready to install.");
+                    notifyUpdateReady(c, rel.versionName);
                     cb.onReadyToInstall(updateFile(c, rel.versionCode),
                             rel.versionName);
                     return;
                 }
+                downloadStarted = true;
+                dlVersion = rel.versionName;
+                setState(State.DOWNLOADING, 0, rel.versionName,
+                        "Downloading update " + rel.versionName + "...");
+                notifyDownloading(c, rel.versionName, -1, 0, rel.apkSize, 0);
                 cb.onStatus("Downloading update " + rel.versionName + "...");
                 File target = updateFile(c, rel.versionCode);
                 File part = new File(updateDir(c),
                         "update-" + rel.versionCode + ".part");
-                download(rel.apkUrl, part, rel.apkSize, cb);
+                download(c, rel.versionName, rel.apkUrl, part, rel.apkSize, cb);
                 if (part.length() < 100_000) {
                     part.delete();
+                    failDownload(c, dlVersion,
+                            "Download was incomplete. Please try again.");
                     cb.onError("Download was incomplete. Please try again.");
                     return;
                 }
@@ -216,12 +269,14 @@ public final class Updater {
                 String problem = verifyApk(c, part, rel.versionCode);
                 if (problem != null) {
                     part.delete();
+                    failDownload(c, dlVersion, problem);
                     cb.onError(problem);
                     return;
                 }
                 String sha = sha256(part);
                 if (target.exists()) target.delete();
                 if (!part.renameTo(target)) {
+                    failDownload(c, dlVersion, "Could not save the update file.");
                     cb.onError("Could not save the update file.");
                     return;
                 }
@@ -231,15 +286,27 @@ public final class Updater {
                         .putString(KEY_DL_SHA, sha)
                         .putString(KEY_DL_NAME, rel.versionName)
                         .apply();
-                cb.onProgress(-1);
+                cb.onProgress(100);
+                setState(State.READY, 100, rel.versionName,
+                        "Update ready to install.");
                 cb.onStatus("Update " + rel.versionName + " downloaded and verified.");
                 notifyUpdateReady(c, rel.versionName);
                 cb.onReadyToInstall(target, rel.versionName);
             } catch (Exception e) {
                 cb.onProgress(-1);
-                cb.onError(manual
+                String msg = manual
                         ? "No connection to GitHub. Check internet and try again."
-                        : "Background update check could not reach GitHub.");
+                        : "Background update check could not reach GitHub.";
+                if (downloadStarted) {
+                    failDownload(c, dlVersion,
+                            "Update download failed. Tap Retry to try again.");
+                    msg = "Update download failed. Tap Retry to try again.";
+                } else {
+                    setState(State.FAILED, -1, dlVersion, msg);
+                }
+                cb.onError(msg);
+            } finally {
+                RUNNING.set(false);
             }
         }).start();
     }
@@ -261,6 +328,7 @@ public final class Updater {
             HttpURLConnection conn = open(UpdateLogic.LATEST_API);
             int code = conn.getResponseCode();
             if (code == 403 || code == 429) {
+                setState(State.FAILED, -1, null, "GitHub is busy right now.");
                 cb.onError("GitHub is busy right now (rate limit). "
                         + "Please try again in a little while.");
                 return null;
@@ -302,7 +370,8 @@ public final class Updater {
         return sb.toString();
     }
 
-    private static void download(String url, File part, long expected,
+    private static void download(Context c, String version, String url,
+                                 File part, long expected,
                                  Callback cb) throws Exception {
         HttpURLConnection conn = open(url);
         if (conn.getResponseCode() != 200) {
@@ -311,6 +380,10 @@ public final class Updater {
         long total = expected > 0 ? expected : conn.getContentLengthLong();
         long done = 0;
         int lastPct = -1;
+        long lastNotifyMs = 0;
+        long lastUiMs = 0;
+        long startMs = System.currentTimeMillis();
+        long speed = 0;
         try (InputStream in = conn.getInputStream();
              FileOutputStream out = new FileOutputStream(part)) {
             byte[] buf = new byte[64 * 1024];
@@ -318,12 +391,28 @@ public final class Updater {
             while ((n = in.read(buf)) > 0) {
                 out.write(buf, 0, n);
                 done += n;
-                if (total > 0) {
-                    int pct = (int) (done * 100 / total);
-                    if (pct != lastPct) { lastPct = pct; cb.onProgress(pct); }
+                long now = System.currentTimeMillis();
+                long elapsed = Math.max(1, now - startMs);
+                long avg = done * 1000 / elapsed;
+                speed = speed == 0 ? avg : (speed * 3 + avg) / 4;
+                int pct = UpdateLogic.progressPercent(done, total);
+                statePercent = pct;
+                stateSpeed = speed;
+                if (pct >= 0 && pct != lastPct && now - lastUiMs >= 200) {
+                    lastUiMs = now;
+                    cb.onProgress(pct);
+                    cb.onDownloadProgress(pct, done, total, speed);
                 }
+                if (UpdateLogic.shouldNotifyProgress(
+                        lastNotifyMs, lastPct, now, pct)) {
+                    lastNotifyMs = now;
+                    notifyDownloading(c, version, pct, done, total, speed);
+                }
+                if (pct >= 0) lastPct = pct;
             }
         }
+        cb.onProgress(100);
+        cb.onDownloadProgress(100, done, total > 0 ? total : done, speed);
     }
 
     /** True when Android will let this app start an install. */
@@ -349,39 +438,122 @@ public final class Updater {
         return i;
     }
 
-    public static void notifyUpdateReady(Context c, String versionName) {
+    private static NotificationManager notificationManager(Context c) {
         try {
             NotificationManager nm = (NotificationManager)
                     c.getSystemService(Context.NOTIFICATION_SERVICE);
-            if (nm == null) return;
-            if (Build.VERSION.SDK_INT >= 26) {
+            if (nm != null && Build.VERSION.SDK_INT >= 26) {
                 nm.createNotificationChannel(new NotificationChannel(
-                        "updates", "App updates",
+                        CHANNEL, "App updates",
                         NotificationManager.IMPORTANCE_DEFAULT));
             }
-            Intent open = new Intent(c, MainActivity.class);
-            open.putExtra("open_settings", true);
-            open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                    | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-            PendingIntent pi = PendingIntent.getActivity(c, 7, open,
-                    PendingIntent.FLAG_UPDATE_CURRENT
-                            | PendingIntent.FLAG_IMMUTABLE);
-            android.app.Notification n =
-                    new android.app.Notification.Builder(c, "updates")
-                            .setSmallIcon(android.R.drawable.stat_sys_download_done)
-                            .setContentTitle("Zyro update ready")
-                            .setContentText("Version " + versionName
-                                    + " is downloaded. Tap to install.")
-                            .setContentIntent(pi)
-                            .setAutoCancel(true)
-                            .build();
-            nm.notify(7001, n);
+            return nm;
+        } catch (Exception e) { return null; }
+    }
+
+    private static PendingIntent openAppIntent(Context c, int requestCode,
+                                               String extra) {
+        Intent open = new Intent(c, MainActivity.class);
+        open.putExtra("open_settings", true);
+        if (extra != null) open.putExtra(extra, true);
+        open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        return PendingIntent.getActivity(c, requestCode, open,
+                PendingIntent.FLAG_UPDATE_CURRENT
+                        | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    public static void cancelNotification(Context c) {
+        try {
+            NotificationManager nm = notificationManager(c);
+            if (nm != null) nm.cancel(NOTIFICATION_ID);
+        } catch (Exception ignored) { }
+    }
+
+    /**
+     * Ongoing download progress, visible while the user is in other apps.
+     * Same single notification ID as ready/failed, so it morphs in place
+     * and never stacks duplicates. Only alerts once.
+     */
+    public static void notifyDownloading(Context c, String version, int pct,
+                                         long done, long total, long speed) {
+        try {
+            NotificationManager nm = notificationManager(c);
+            if (nm == null) return;
+            String text = pct < 0
+                    ? "Downloading version " + version + "..."
+                    : "Downloading version " + version + "  \u2022  " + pct + "%"
+                            + (total > 0 ? "  \u2022  "
+                                    + UpdateLogic.formatBytes(done) + " of "
+                                    + UpdateLogic.formatBytes(total) : "")
+                            + (speed > 0 ? "  \u2022  "
+                                    + UpdateLogic.formatSpeed(speed) : "");
+            android.app.Notification.Builder b =
+                    new android.app.Notification.Builder(c, CHANNEL)
+                            .setSmallIcon(android.R.drawable.stat_sys_download)
+                            .setContentTitle("Zyro update downloading")
+                            .setContentText(text)
+                            .setContentIntent(openAppIntent(c, 7, null))
+                            .setOngoing(true)
+                            .setOnlyAlertOnce(true)
+                            .setAutoCancel(false);
+            if (pct < 0) b.setProgress(0, 0, true);
+            else b.setProgress(100, pct, false);
+            nm.notify(NOTIFICATION_ID, b.build());
         } catch (Exception ignored) {
-            // Notification permission denied: the in-app button still works.
+            // Notification permission denied: in-app progress still works.
         }
     }
 
-    /** Schedule the periodic background check (about every 12 hours). */
+    public static void notifyUpdateReady(Context c, String versionName) {
+        try {
+            NotificationManager nm = notificationManager(c);
+            if (nm == null) return;
+            android.app.Notification n =
+                    new android.app.Notification.Builder(c, CHANNEL)
+                            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                            .setContentTitle("Zyro update ready")
+                            .setContentText("Version " + versionName
+                                    + " downloaded. Tap Install to update.")
+                            .setContentIntent(openAppIntent(c, 7, "install_update"))
+                            .addAction(new android.app.Notification.Action.Builder(
+                                    android.R.drawable.stat_sys_download_done,
+                                    "Install",
+                                    openAppIntent(c, 8, "install_update"))
+                                    .build())
+                            .setAutoCancel(true)
+                            .setOnlyAlertOnce(true)
+                            .build();
+            nm.notify(NOTIFICATION_ID, n);
+        } catch (Exception ignored) { }
+    }
+
+    private static void failDownload(Context c, String version, String msg) {
+        setState(State.FAILED, -1, version, msg);
+        try {
+            NotificationManager nm = notificationManager(c);
+            if (nm == null) return;
+            android.app.Notification n =
+                    new android.app.Notification.Builder(c, CHANNEL)
+                            .setSmallIcon(android.R.drawable.stat_notify_error)
+                            .setContentTitle("Zyro update failed")
+                            .setContentText(msg)
+                            .setContentIntent(openAppIntent(c, 7, "retry_update"))
+                            .addAction(new android.app.Notification.Action.Builder(
+                                    android.R.drawable.ic_menu_rotate,
+                                    "Retry",
+                                    openAppIntent(c, 9, "retry_update"))
+                                    .build())
+                            .setAutoCancel(true)
+                            .setOnlyAlertOnce(true)
+                            .build();
+            nm.notify(NOTIFICATION_ID, n);
+        } catch (Exception ignored) { }
+    }
+
+    /** Schedule the periodic background check (every 15 minutes, the
+     * JobScheduler minimum, network required). */
     public static void scheduleBackgroundCheck(Context c) {
         try {
             android.app.job.JobScheduler js = (android.app.job.JobScheduler)
@@ -391,7 +563,7 @@ public final class Updater {
             android.app.job.JobInfo job = new android.app.job.JobInfo.Builder(
                     UpdateJobService.JOB_ID,
                     new android.content.ComponentName(c, UpdateJobService.class))
-                    .setPeriodic(12L * 60 * 60 * 1000)
+                    .setPeriodic(15L * 60 * 1000, 5L * 60 * 1000)
                     .setRequiredNetworkType(
                             android.app.job.JobInfo.NETWORK_TYPE_ANY)
                     .setPersisted(true)
