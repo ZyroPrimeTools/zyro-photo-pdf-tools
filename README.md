@@ -1,4 +1,4 @@
-# Zyro Photo & PDF Tools: v2.0.14
+# Zyro Photo & PDF Tools: v2.0.15
 
 **Other apps shrink photos. Zyro passes forms.**
 
@@ -6,13 +6,27 @@ A premium, fully **offline** Android app (Liquid Glass design, dark + light,
 no green, no login, no server, zero running cost). Every tool is real and
 fully usable in this build: nothing is locked or faked.
 
-- Package: `com.zyro.phototools` · Version: 2.0.14 (versionCode 16)
+- Package: `com.zyro.phototools` · Version: 2.0.15 (versionCode 17)
 - Min Android: 10 (API 29) · Target: Android 14 (API 34)
-- APK: `dist/Zyro-Photo-PDF-Tools-v2.0.14.apk`
+- APK: `dist/Zyro-Photo-PDF-Tools-v2.0.15.apk`
 - Design: Apple Liquid Glass material + Google clean search/labels +
   Meta friendly rounded shapes (share only after a result) + Microsoft
   precise tool grid and command buttons. Mockups: `branding/logo-options-v2/`
   (`four-companies-fusion-v2.png`, `liquid-glass-concept.png`).
+
+## What's new in v2.0.15
+
+- Signed with the proper **release key** (`signing/release.keystore`,
+  RSA 4096, CN=Zyro Prime Tools) instead of the old debug key, so the
+  app has a real developer identity. **Important:** phones with a
+  debug-signed build (v2.0.14 and older) must **uninstall the old app
+  first**, then install v2.0.15. Android does not allow updating across
+  different signing keys. Saved photos/PDFs in Pictures/ZyroTools and
+  Documents/ZyroTools stay on the phone; only in-app history is cleared.
+  All future updates use this same release key and install in place.
+- Note: Play Protect may still show a one-time scan prompt for sideloaded
+  installs until the app is on the Play Store. That is Google policy for
+  new apps outside the store, not something signing alone removes.
 
 ## What's new in v2.0.14
 
@@ -112,7 +126,7 @@ Install button appears directly. Older update files are deleted.
 One-time repo secrets (Settings -> Secrets and variables -> Actions).
 The keystore itself is never committed:
 
-- `KEYSTORE_BASE64`: `base64 -w0 signing/debug.keystore`
+- `KEYSTORE_BASE64`: `base64 -w0 signing/release.keystore`
 - `KEYSTORE_PASSWORD`, `KEY_ALIAS` (local default `zyrophoto`),
   `KEY_PASSWORD`
 
@@ -220,8 +234,11 @@ Files save together in `Pictures/ZyroTools/FormPack_<Form>_<id>/`
 
 ## Install and test on your phone
 
-1. Send `Zyro-Photo-PDF-Tools-v2.0.10.apk` to your phone and tap it.
-   It updates over v1.0.0 (same package + signing key).
+1. Send `Zyro-Photo-PDF-Tools-v2.0.15.apk` to your phone and tap it.
+   If a debug-signed build (v2.0.14 or older) is installed, uninstall
+   it first: v2.0.15 uses the release signing key, and Android blocks
+   updates across different keys. Future release-key updates install
+   in place.
 2. Allow **Install unknown apps** if Android asks, then Install → Open.
 3. Test: Home search filters tools; open **Form Pass → IBPS**, pick any
    photo + signature, tap **Make My Form Pack** and read the checker
@@ -235,14 +252,23 @@ No emulator/device test was run by the builder: phone test is the proof.
 Requirements: JDK 11+, Android SDK build-tools + platform (no Gradle).
 
 ```bash
-./run-tests.sh     # 99 JVM unit tests (logic + Form Pass + checker + updater)
+./run-tests.sh     # JVM unit tests (logic + Form Pass + checker + updater)
 ./build-apk.sh     # aapt2 -> javac -> d8 -> zipalign -> apksigner
 python3 tools/make-icon.py   # regenerate liquid launcher icons (Pillow)
 ```
 
-`build-apk.sh` signs with `signing/debug.keystore` (created on first build
-if missing). **Back up `signing/` privately**: future updates must use the
-same key, and the keystore must never be committed to GitHub.
+`build-apk.sh` signs with the **release key** `signing/release.keystore`
+(RSA 4096, alias `zyrophoto`, CN=Zyro Prime Tools, validity 10000 days)
+when it exists, reading passwords from the local
+`signing/release-credentials.txt`. Environment variables
+`KEYSTORE_PATH` / `KEYSTORE_PASSWORD` / `KEY_ALIAS` / `KEY_PASSWORD`
+always override (GitHub Actions secrets use the same names). Without a
+release keystore it falls back to `signing/debug.keystore` for local
+testing only. **Back up `signing/` privately and safely**: losing the
+release key means no future update can ever install over this app, and
+the keystore and credentials must never be committed to GitHub or
+shared. Switching from a debug-signed build to a release-signed build
+requires uninstalling the old app first.
 
 ## AdMob: honest state + exact owner steps
 
