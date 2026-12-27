@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.zyro.phototools"
-    android:versionCode="13"
-    android:versionName="2.0.11">
+    android:versionCode="14"
+    android:versionName="2.0.12">
 
     <!-- v2.0.10: tools stay fully offline on the phone. INTERNET is used
          ONLY to check/download app updates from GitHub Releases
