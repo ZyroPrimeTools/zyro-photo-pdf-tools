@@ -72,6 +72,7 @@ public class MainActivity extends Activity {
     private boolean resKeepAspect = true;
     private String resResult;
     private ImageUtil.Saved resSaved;
+    private String resSavedMime = "image/jpeg";
 
     // Image to PDF state
     private final List<Uri> pdfUris = new ArrayList<>();
@@ -486,8 +487,14 @@ public class MainActivity extends Activity {
         }
         t.setTextSize(sp);
         if (gradient) {
-            // View is wrap-content, so its width is the word itself: the
-            // gradient spans the full word, blue at Z to pink at O.
+            // Pin the view to the exact measured word width (letter
+            // spacing included) so the gradient always spans blue at the
+            // first letter to pink at the last, in light and dark mode.
+            Paint mp = new Paint(t.getPaint());
+            mp.setTextSize(sp * getResources().getDisplayMetrics().scaledDensity);
+            float textW = mp.measureText(s)
+                    + letterSpacing * mp.getTextSize() * Math.max(0, s.length() - 1);
+            t.setWidth((int) Math.ceil(textW) + Ui.dp(this, 2));
             t.addOnLayoutChangeListener((v, l, top, r, b, ol, ot, orr, ob) -> {
                 t.getPaint().setShader(new LinearGradient(0, 0,
                         Math.max(1, t.getWidth()), 0,
@@ -849,7 +856,7 @@ public class MainActivity extends Activity {
         zoom.setProgressTintList(android.content.res.ColorStateList.valueOf(Ui.PRIMARY_FILL));
         zoom.setProgressBackgroundTintList(
                 android.content.res.ColorStateList.valueOf(Ui.DIVIDER));
-        zoom.setThumbTintList(android.content.res.ColorStateList.valueOf(Ui.CYAN));
+        zoom.setThumbTintList(android.content.res.ColorStateList.valueOf(Ui.PRIMARY_FILL));
         zoom.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar s, int p, boolean user) {
                 if (user && cropView != null) { passZoom = 1f + p / 100f; cropView.setZoom(passZoom); }
@@ -878,14 +885,14 @@ public class MainActivity extends Activity {
             LinearLayout card = Ui.card(this);
             card.addView(Ui.text(this, passResult, 15, Ui.TEXT, false));
             col.addView(card, Ui.withTop(Ui.matchWrap(), this, 14));
-            if (passSaved != null) {
-                col.addView(savedActions(passSaved, "image/jpeg"),
+            // Only the latest saved file gets Open/Share, labelled clearly.
+            ImageUtil.Saved latest = sheetSaved != null ? sheetSaved : passSaved;
+            if (latest != null) {
+                col.addView(Ui.text(this,
+                        sheetSaved != null ? "Sheet file" : "Passport photo file",
+                        13, Ui.MUTED, true),
                         Ui.withTop(Ui.matchWrap(), this, 10));
-            }
-            if (sheetSaved != null) {
-                col.addView(Ui.text(this, "Sheet file:", 13, Ui.MUTED, true),
-                        Ui.withTop(Ui.matchWrap(), this, 10));
-                col.addView(savedActions(sheetSaved, "image/jpeg"),
+                col.addView(savedActions(latest, "image/jpeg"),
                         Ui.withTop(Ui.matchWrap(), this, 6));
             }
         }
@@ -930,7 +937,8 @@ public class MainActivity extends Activity {
                 one.recycle();
                 runOnUiThread(() -> {
                     busy = false;
-                    if (sheet) sheetSaved = saved; else passSaved = saved;
+                    if (sheet) { sheetSaved = saved; passSaved = null; }
+                    else { passSaved = saved; sheetSaved = null; }
                     passResult = (sheet
                             ? "Sheet saved: 8 passport photos on a 4 x 6 inch sheet."
                             : "Passport photo saved: 413 x 531 JPG.")
@@ -1019,7 +1027,7 @@ public class MainActivity extends Activity {
             q.setProgressTintList(android.content.res.ColorStateList.valueOf(Ui.PRIMARY_FILL));
             q.setProgressBackgroundTintList(
                     android.content.res.ColorStateList.valueOf(Ui.DIVIDER));
-            q.setThumbTintList(android.content.res.ColorStateList.valueOf(Ui.CYAN));
+            q.setThumbTintList(android.content.res.ColorStateList.valueOf(Ui.PRIMARY_FILL));
             q.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
                 @Override public void onProgressChanged(SeekBar s, int p, boolean user) {
                     resQuality = p + 10;
@@ -1038,9 +1046,8 @@ public class MainActivity extends Activity {
 
     private void fillResizeResult(LinearLayout box) {
         box.removeAllViews();
-        String mime = resFormat == 1 ? "image/png"
-                : resFormat == 2 ? "image/webp" : "image/jpeg";
-        addResult(box, resResult, resSaved, mime);
+        // Use the saved file's own format, not the currently picked chip.
+        addResult(box, resResult, resSaved, resSavedMime);
     }
 
     private void runResize(Button run, EditText wIn, EditText hIn) {
@@ -1087,6 +1094,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     busy = false;
                     resSaved = saved;
+                    resSavedMime = mime;
                     resResult = "Done. Saved " + fw2 + " x " + fh2 + " " + ext.toUpperCase(Locale.US)
                             + ".\nBefore: " + Logic.formatSize(res.origBytes)
                             + "\nAfter: " + Logic.formatSize(saved.size)
@@ -2279,19 +2287,6 @@ public class MainActivity extends Activity {
         intro.setGravity(Gravity.CENTER);
         identity.addView(intro, Ui.withTop(Ui.matchWrap(), this, 8));
         col.addView(identity, Ui.matchWrap());
-
-        // Developer card.
-        LinearLayout dev = Ui.card(this);
-        dev.setGravity(Gravity.CENTER_HORIZONTAL);
-        LinearLayout.LayoutParams devLp = Ui.wrapWrap();
-        devLp.gravity = Gravity.CENTER_HORIZONTAL;
-        dev.addView(styledTitle("Developer : Z.A.K", 22f, 0.08f, true), devLp);
-        TextView devSub = Ui.text(this,
-                "Designed and built with care for form applicants everywhere.",
-                13, Ui.MUTED, false);
-        devSub.setGravity(Gravity.CENTER);
-        dev.addView(devSub, Ui.withTop(Ui.matchWrap(), this, 8));
-        col.addView(dev, Ui.withTop(Ui.matchWrap(), this, 14));
 
         // Form Pass: the headline feature, in full.
         LinearLayout formPass = settingsGroup(col, "Form Pass");
