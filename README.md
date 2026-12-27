@@ -1,4 +1,4 @@
-# Zyro Photo & PDF Tools: v2.0.17
+# Zyro Photo & PDF Tools: v2.0.18
 
 **Other apps shrink photos. Zyro passes forms.**
 
@@ -6,13 +6,49 @@ A premium, fully **offline** Android app (Liquid Glass design, dark + light,
 no green, no login, no server, zero running cost). Every tool is real and
 fully usable in this build: nothing is locked or faked.
 
-- Package: `com.zyro.phototools` · Version: 2.0.17 (versionCode 19)
+- Package: `com.zyro.phototools` · Version: 2.0.18 (versionCode 20)
 - Min Android: 10 (API 29) · Target: Android 14 (API 34)
-- APK: `dist/Zyro-Photo-PDF-Tools-v2.0.17.apk`
+- APK: `dist/Zyro-Photo-PDF-Tools-v2.0.18.apk`
 - Design: Apple Liquid Glass material + Google clean search/labels +
   Meta friendly rounded shapes (share only after a result) + Microsoft
   precise tool grid and command buttons. Mockups: `branding/logo-options-v2/`
   (`four-companies-fusion-v2.png`, `liquid-glass-concept.png`).
+
+## What's new in v2.0.18
+
+Full audit fix release. Design unchanged (Settings About card and the
+Developer : Z.A.K cards untouched); every fix below is behaviour,
+contrast or safety:
+
+- **Light mode fixed properly.** Status/navigation bar icons now switch
+  with the theme, dialogs are monochrome in the current mode (no blue
+  buttons, no dark splash or dark dialog in light mode), and the ZYRO /
+  Developer gradient uses darker blue-violet-pink stops in light mode
+  for real contrast (dark mode unchanged). Hero and Premium small text
+  sits on a deepened gradient.
+- **No session wipe.** System dark/light, font scale and locale changes
+  are handled in place: picked photos and typed values survive, a theme
+  flip re-themes the same screen at the same scroll position, and the
+  Appearance switch keeps your scroll place too.
+- **Work finishes where you are.** If you leave a tool while it works,
+  it no longer yanks you back: you get a toast and the result waits on
+  its screen. Pick buttons lock while busy, and results always match
+  the photo that was actually saved.
+- **Honest Premium.** The trial button now reads "Ads not connected
+  yet" and is disabled until real ads exist. Form Pass wording now says
+  exactly what is checked (size, dimensions, format: PASS or CHECK);
+  the background line is labelled a reminder to check yourself.
+- **Search understands you.** Compress, sign, CNIC, passport and more
+  now find the right tool. History Open/Share checks the file still
+  exists and says so plainly when it was deleted or moved. Tool cards
+  are focusable with spoken labels and pressed feedback.
+- **Safer under the hood.** Huge photos are decode-capped before they
+  can run the phone out of memory, mirrored (front-camera) photos are
+  flipped correctly, failed saves leave no orphan files, the updater
+  only downloads from github.com / githubusercontent.com with a size
+  cap, stale update files and notifications clean themselves up, and
+  the checker now rejects truncated JPGs. 151 unit tests pass.
+- Same release signing key as v2.0.15 to v2.0.17, installs in place.
 
 ## What's new in v2.0.17
 
@@ -304,8 +340,8 @@ it for him. The app is fully AdMob-**ready**:
 - `AdsManager.java`: single ads abstraction. Placements: banner only
   **after a result is saved** and a small Home-bottom banner that never
   covers the tab bar; rewarded only as an explicit premium-trial choice.
-  Never mid-task, never forced. Currently a safe no-op (no SDK, no
-  INTERNET permission, tools 100% offline).
+  Never mid-task, never forced. Currently a safe no-op (no SDK; the
+  INTERNET permission is used for GitHub app updates only).
 - `MonetizationConfig.java`: Google's official **TEST** ad unit IDs
   (test ads earn nothing, never click your own ads) plus empty `REAL_*`
   constants for the owner's IDs.
@@ -319,9 +355,10 @@ Owner steps (~15 min + Google verification):
 4. Ad units → add **Banner** and **Rewarded** units → copy both IDs.
 5. Paste the three real IDs into `MonetizationConfig.REAL_*`,
    set `USE_TEST_ADS = false`.
-6. Integrate the Google Mobile Ads SDK (`play-services-ads`), add
-   `INTERNET` + `ACCESS_NETWORK_STATE` permissions and the manifest
-   meta-data `com.google.android.gms.ads.APPLICATION_ID` = your App ID.
+6. Integrate the Google Mobile Ads SDK (`play-services-ads`) and add
+   the manifest meta-data `com.google.android.gms.ads.APPLICATION_ID`
+   = your App ID. (`INTERNET` + `ACCESS_NETWORK_STATE` are already
+   declared, for GitHub app updates only.)
    Only `AdsManager.java` changes. Tools remain on-device; only the ad
    SDK uses the internet in the ads build.
 7. Host `PRIVACY.md` at a public URL; add it in AdMob + store listing.
