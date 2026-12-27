@@ -29,6 +29,7 @@ import android.widget.EditText;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
@@ -99,9 +100,14 @@ public class MainActivity extends Activity {
 
     // Settings / updater state
     private TextView updateStatusView;
+    private ProgressBar updateProgressBar;
     private Button updateActionBtn;
     private java.io.File readyUpdateFile;
     private String readyUpdateName = "";
+    private boolean foreground = false;
+    private boolean pendingInstallAfterPermission = false;
+    private String installDialogShownFor = "";
+    private boolean updateFailed = false;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -113,10 +119,53 @@ public class MainActivity extends Activity {
         // A downloaded update is never downloaded again (see Updater).
         Updater.scheduleBackgroundCheck(this);
         Updater.maybeAutoCheck(this, updateCallback());
-        if (getIntent() != null
-                && getIntent().getBooleanExtra("open_settings", false)) {
-            showSettings();
+        handleUpdateIntent(getIntent());
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleUpdateIntent(intent);
+    }
+
+    /** Notification taps: Install goes straight to the installer,
+     *  Retry starts a fresh check, plain tap opens Settings. */
+    private void handleUpdateIntent(Intent intent) {
+        if (intent == null) return;
+        boolean install = intent.getBooleanExtra("install_update", false);
+        boolean retry = intent.getBooleanExtra("retry_update", false);
+        boolean settings = intent.getBooleanExtra("open_settings", false);
+        if (!install && !retry && !settings) return;
+        intent.removeExtra("install_update");
+        intent.removeExtra("retry_update");
+        intent.removeExtra("open_settings");
+        showSettings();
+        if (install) {
+            if (readyUpdateFile != null && readyUpdateFile.isFile()) {
+                startInstall();
+            } else {
+                Updater.checkAndPrepare(this, true, updateCallback());
+            }
+        } else if (retry) {
+            onUpdateButton();
         }
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        foreground = true;
+        // Back from the install-permission screen: resume automatically.
+        if (pendingInstallAfterPermission && Updater.canInstall(this)
+                && readyUpdateFile != null && readyUpdateFile.isFile()) {
+            pendingInstallAfterPermission = false;
+            startInstall();
+        }
+        refreshUpdateUiFromState();
+    }
+
+    @Override protected void onPause() {
+        foreground = false;
+        super.onPause();
     }
 
     @Override public void onBackPressed() {
@@ -1917,40 +1966,120 @@ public class MainActivity extends Activity {
     private Updater.Callback updateCallback() {
         return new Updater.Callback() {
             @Override public void onStatus(String status) {
-                runOnUiThread(() -> setUpdateStatus(status));
+                runOnUiThread(() -> {
+                    setUpdateStatus(status);
+                    refreshUpdateButton();
+                });
             }
             @Override public void onProgress(int percent) {
-                runOnUiThread(() -> {
-                    if (percent >= 0) {
-                        setUpdateStatus("Downloading update... " + percent + "%");
-                    }
-                });
+                runOnUiThread(() -> showUpdateProgress(percent, 0, 0, 0));
+            }
+            @Override public void onDownloadProgress(int percent, long done,
+                                                     long total, long speed) {
+                runOnUiThread(() -> showUpdateProgress(percent, done, total, speed));
             }
             @Override public void onReadyToInstall(java.io.File apk, String v) {
                 runOnUiThread(() -> {
                     readyUpdateFile = apk;
                     readyUpdateName = v;
+                    updateFailed = false;
+                    hideUpdateProgress();
                     setUpdateStatus("Update " + v
                             + " is downloaded and verified. Ready to install.");
                     refreshUpdateButton();
-                    if (!screen.equals("settings")) {
+                    if (foreground && !installDialogShownFor.equals(v)) {
+                        installDialogShownFor = v;
+                        new AlertDialog.Builder(MainActivity.this)
+                                .setTitle("Update ready")
+                                .setMessage("Zyro " + v + " is downloaded and "
+                                        + "verified. Install it now? Your "
+                                        + "files and settings stay as they are.")
+                                .setPositiveButton("Install Now",
+                                        (d, w) -> startInstall())
+                                .setNegativeButton("Later", null)
+                                .show();
+                    } else if (!screen.equals("settings")) {
                         toast("Zyro update " + v + " ready. Open Settings to install.");
                     }
                 });
             }
             @Override public void onUpToDate(String v) {
                 runOnUiThread(() -> {
+                    updateFailed = false;
+                    hideUpdateProgress();
                     setUpdateStatus("You are on the latest version (" + v + ").");
                     refreshUpdateButton();
                 });
             }
             @Override public void onError(String message) {
                 runOnUiThread(() -> {
+                    updateFailed = true;
+                    hideUpdateProgress();
                     setUpdateStatus(message);
                     refreshUpdateButton();
                 });
             }
         };
+    }
+
+    private void showUpdateProgress(int percent, long done, long total,
+                                    long speed) {
+        if (percent < 0) { hideUpdateProgress(); return; }
+        if (updateProgressBar != null && screen.equals("settings")) {
+            updateProgressBar.setVisibility(View.VISIBLE);
+            updateProgressBar.setIndeterminate(false);
+            updateProgressBar.setProgress(percent);
+        }
+        StringBuilder t = new StringBuilder("Downloading update");
+        if (!Updater.stateVersion().isEmpty()) {
+            t.append(" ").append(Updater.stateVersion());
+        }
+        t.append("... ").append(percent).append("%");
+        if (total > 0) {
+            t.append("  \u2022  ").append(UpdateLogic.formatBytes(done))
+                    .append(" of ").append(UpdateLogic.formatBytes(total));
+        }
+        if (speed > 0) {
+            t.append("  \u2022  ").append(UpdateLogic.formatSpeed(speed));
+        }
+        setUpdateStatus(t.toString());
+        if (updateActionBtn != null && screen.equals("settings")) {
+            updateActionBtn.setText("Downloading... " + percent + "%");
+            Ui.setPrimaryEnabled(this, updateActionBtn, false);
+        }
+    }
+
+    private void hideUpdateProgress() {
+        if (updateProgressBar != null) {
+            updateProgressBar.setVisibility(View.GONE);
+        }
+    }
+
+    /** Restore live update UI when Settings opens mid-download. */
+    private void refreshUpdateUiFromState() {
+        if (!screen.equals("settings")) return;
+        switch (Updater.state()) {
+            case DOWNLOADING:
+                showUpdateProgress(Math.max(0, Updater.statePercent()),
+                        0, 0, Updater.stateSpeed());
+                break;
+            case CHECKING:
+                setUpdateStatus("Checking for updates...");
+                if (updateActionBtn != null) {
+                    updateActionBtn.setText("Checking...");
+                    Ui.setPrimaryEnabled(this, updateActionBtn, false);
+                }
+                break;
+            case FAILED:
+                updateFailed = true;
+                if (!Updater.stateMessage().isEmpty()) {
+                    setUpdateStatus(Updater.stateMessage());
+                }
+                refreshUpdateButton();
+                break;
+            default:
+                refreshUpdateButton();
+        }
     }
 
     private void setUpdateStatus(String s) {
@@ -1961,8 +2090,17 @@ public class MainActivity extends Activity {
 
     private void refreshUpdateButton() {
         if (updateActionBtn == null || !screen.equals("settings")) return;
+        if (Updater.isRunning()) {
+            updateActionBtn.setText(Updater.state() == Updater.State.DOWNLOADING
+                    ? "Downloading... " + Math.max(0, Updater.statePercent()) + "%"
+                    : "Checking...");
+            Ui.setPrimaryEnabled(this, updateActionBtn, false);
+            return;
+        }
         if (readyUpdateFile != null && readyUpdateFile.isFile()) {
             updateActionBtn.setText("Install Update " + readyUpdateName);
+        } else if (updateFailed) {
+            updateActionBtn.setText("Retry");
         } else {
             updateActionBtn.setText("Check for Updates");
         }
@@ -1971,34 +2109,55 @@ public class MainActivity extends Activity {
 
     private void onUpdateButton() {
         if (readyUpdateFile != null && readyUpdateFile.isFile()) {
-            if (!Updater.canInstall(this)) {
-                new AlertDialog.Builder(this)
-                        .setTitle("Allow installs from Zyro")
-                        .setMessage("Android needs your permission once, so Zyro "
-                                + "can install its own update. Turn on "
-                                + "\"Allow from this source\", then come back "
-                                + "and tap Install again. The update is already "
-                                + "downloaded, it will not download again.")
-                        .setPositiveButton("Open Permission", (d, w) -> {
-                            try { startActivity(Updater.installPermissionIntent(this)); }
-                            catch (Exception e) { toast("Could not open permission screen"); }
-                        })
-                        .setNegativeButton("Later", null)
-                        .show();
-                return;
-            }
-            try {
-                startActivity(Updater.installIntent(this, readyUpdateFile));
-            } catch (Exception e) {
-                toast("Could not start the installer");
-            }
+            startInstall();
             return;
         }
+        updateFailed = false;
         if (updateActionBtn != null) {
             Ui.setPrimaryEnabled(this, updateActionBtn, false);
             updateActionBtn.setText("Checking...");
         }
+        setUpdateStatus("Checking for updates...");
         Updater.checkAndPrepare(this, true, updateCallback());
+    }
+
+    /** Verify once more, then hand over to the system installer. */
+    private void startInstall() {
+        if (readyUpdateFile == null || !readyUpdateFile.isFile()) return;
+        int downloaded = Updater.prefs(this).getInt(Updater.KEY_DL_CODE, -1);
+        if (downloaded > 0) {
+            String problem = Updater.verifyApk(this, readyUpdateFile, downloaded);
+            if (problem != null) {
+                toast(problem);
+                setUpdateStatus(problem);
+                return;
+            }
+        }
+        if (!Updater.canInstall(this)) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Allow installs from Zyro")
+                    .setMessage("Android needs your permission once, so Zyro "
+                            + "can install its own update. Turn on "
+                            + "\"Allow from this source\" and come back: "
+                            + "the install will start by itself. The update "
+                            + "is already downloaded, it will not download again.")
+                    .setPositiveButton("Open Permission", (d, w) -> {
+                        pendingInstallAfterPermission = true;
+                        try { startActivity(Updater.installPermissionIntent(this)); }
+                        catch (Exception e) {
+                            pendingInstallAfterPermission = false;
+                            toast("Could not open permission screen");
+                        }
+                    })
+                    .setNegativeButton("Later", null)
+                    .show();
+            return;
+        }
+        try {
+            startActivity(Updater.installIntent(this, readyUpdateFile));
+        } catch (Exception e) {
+            toast("Could not start the installer");
+        }
     }
 
     private LinearLayout settingsGroup(LinearLayout col, String title) {
@@ -2067,15 +2226,27 @@ public class MainActivity extends Activity {
         updates.addView(auto, Ui.withTop(Ui.matchWrap(), this, 6));
         updateStatusView = Ui.text(this, updateStatusText(), 13, Ui.MUTED, false);
         updates.addView(updateStatusView, Ui.withTop(Ui.matchWrap(), this, 8));
+        updateProgressBar = new ProgressBar(this, null,
+                android.R.attr.progressBarStyleHorizontal);
+        updateProgressBar.setMax(100);
+        updateProgressBar.setProgressTintList(
+                android.content.res.ColorStateList.valueOf(Ui.PRIMARY_FILL));
+        updateProgressBar.setProgressBackgroundTintList(
+                android.content.res.ColorStateList.valueOf(Ui.DIVIDER));
+        updateProgressBar.setVisibility(View.GONE);
+        updates.addView(updateProgressBar, Ui.withTop(Ui.matchWrap(), this, 10));
         updateActionBtn = Ui.primary(this, "Check for Updates");
         updateActionBtn.setOnClickListener(v -> onUpdateButton());
         updates.addView(updateActionBtn, Ui.withTop(Ui.matchWrap(), this, 12));
         settingsRow(updates, "How updates work",
-                "Updates come from GitHub Releases. A downloaded update is "
-                        + "kept on the phone and never downloads again. "
-                        + "Internet is used only for updates; tools stay offline.",
+                "Checked every 15 minutes in the background. Download "
+                        + "progress shows in the notification, even in other "
+                        + "apps. A downloaded update is kept on the phone and "
+                        + "never downloads again. Internet is used only for "
+                        + "updates; tools stay offline.",
                 true);
         refreshUpdateButton();
+        refreshUpdateUiFromState();
 
         // Privacy + data
         LinearLayout privacy = settingsGroup(col, "Privacy and data");
@@ -2151,6 +2322,10 @@ public class MainActivity extends Activity {
     }
 
     private String updateStatusText() {
+        if (Updater.state() == Updater.State.DOWNLOADING) {
+            return "Downloading update " + Updater.stateVersion() + "... "
+                    + Math.max(0, Updater.statePercent()) + "%";
+        }
         int downloaded = Updater.prefs(this).getInt(Updater.KEY_DL_CODE, -1);
         if (downloaded > Updater.currentVersionCode(this)) {
             return "Update " + Updater.prefs(this)
