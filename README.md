@@ -254,3 +254,7 @@ All tools run on-device. Photos, signatures, CNIC images and PDFs never
 leave the phone; no account, no analytics, no tracking. Internet is
 used only for GitHub update checks/downloads when enabled in Settings.
 See `PRIVACY.md`.
+
+## Search keywords
+
+Photo size reducer, reduce photo size in KB, photo compressor, passport size photo maker, FPSC photo size, PPSC photo size, NTS photo, online passport photo 35x45, IBPS photo and signature size, SSC signature size, UPSC photo size, CNIC photo, job form photo, exam form photo, image to PDF converter, PDF to image converter, resize image, convert JPG PNG WebP, offline photo tools, Android utility app, Pakistan job forms.
