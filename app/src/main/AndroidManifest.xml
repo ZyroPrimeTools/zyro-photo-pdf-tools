@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.zyro.phototools"
-    android:versionCode="11"
-    android:versionName="2.0.9">
+    android:versionCode="12"
+    android:versionName="2.0.10">
 
-    <!-- v2.0.9: tools stay fully offline on the phone. INTERNET is used
+    <!-- v2.0.10: tools stay fully offline on the phone. INTERNET is used
          ONLY to check/download app updates from GitHub Releases
          (ZyroPrimeTools/zyro-photo-pdf-tools) when the owner enables it
          in Settings. No account, no analytics, no tracking. Ads remain
