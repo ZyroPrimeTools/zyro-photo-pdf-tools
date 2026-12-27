@@ -15,9 +15,9 @@ import android.view.View;
  *   a premium trial"), never forced.
  *
  * Current state: SDK not integrated and no AdMob account exists, so every
- * method is a safe no-op returning null/false. The app stays 100% offline
- * (no INTERNET permission) until the owner adds his AdMob IDs + SDK.
- * See MonetizationConfig for the exact owner steps and test IDs.
+ * method is a safe no-op returning null/false. INTERNET permission exists
+ * for GitHub app updates only; no ad traffic runs until the owner adds
+ * his AdMob IDs + SDK. See MonetizationConfig for owner steps + test IDs.
  */
 public final class AdsManager {
     private AdsManager() {}
@@ -55,6 +55,7 @@ public final class AdsManager {
 
     /** Rewarded ad for an explicit premium-trial unlock. No-op until SDK + IDs exist. */
     public static void showRewarded(Context context, RewardCallback callback) {
+        if (callback == null) return;
         if (!adsActive()) {
             callback.onUnavailable(
                     "Ads are not connected yet. Premium trial unlocks after the owner adds AdMob.");
