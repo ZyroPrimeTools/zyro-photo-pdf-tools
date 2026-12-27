@@ -208,6 +208,26 @@ public class LogicTest {
         check("decide newer than downloaded downloads",
                 UpdateLogic.decide(11, 13, 12, true)
                         == UpdateLogic.Decision.DOWNLOAD);
+        // update.json (raw, no API rate limit) parse + fallback decide
+        String uj = "{\"versionCode\":15,\"versionName\":\"2.0.13\","
+                + "\"tag\":\"v2.0.13\",\"apkUrl\":\"https://github.com/"
+                + "ZyroPrimeTools/zyro-photo-pdf-tools/releases/download/"
+                + "v2.0.13/Zyro-Photo-PDF-Tools.apk\",\"apkSize\":259735}";
+        UpdateLogic.Release ur = UpdateLogic.parseUpdateJson(uj);
+        check("update.json usable", ur.usable());
+        eq("update.json versionCode", ur.versionCode, 15);
+        check("update.json name", "2.0.13".equals(ur.versionName));
+        check("update.json tag", "v2.0.13".equals(ur.tag));
+        check("update.json apk name", "Zyro-Photo-PDF-Tools.apk".equals(ur.apkName));
+        eq("update.json apk size", ur.apkSize, 259735);
+        check("update.json empty not usable",
+                !UpdateLogic.parseUpdateJson("{}").usable());
+        check("fallback decide downloads newer from update.json",
+                UpdateLogic.decide(14, ur.versionCode, -1, false)
+                        == UpdateLogic.Decision.DOWNLOAD);
+        check("fallback decide never redownloads",
+                UpdateLogic.decide(14, ur.versionCode, 15, true)
+                        == UpdateLogic.Decision.ALREADY_DOWNLOADED);
         check("auto check throttle blocks",
                 !UpdateLogic.shouldAutoCheck(1000, 2000, 6 * 3600 * 1000L));
         check("auto check throttle allows",
