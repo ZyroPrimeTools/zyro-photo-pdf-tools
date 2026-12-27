@@ -4,7 +4,9 @@ import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
@@ -88,6 +90,38 @@ public final class Ui {
         }
     }
 
+    /**
+     * Status + navigation bar colours AND icon appearance from the current
+     * mode: light mode gets dark bar icons (light-bar flags), dark mode
+     * gets light icons. Call after init() and on every appearance change,
+     * otherwise light mode shows white icons on a pale bar.
+     */
+    public static void applyBarAppearance(android.app.Activity a) {
+        if (a == null) return;
+        a.getWindow().setStatusBarColor(BG);
+        a.getWindow().setNavigationBarColor(BG);
+        int flags = a.getWindow().getDecorView().getSystemUiVisibility();
+        int lightBars = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        if (dark) flags &= ~lightBars;
+        else flags |= lightBars;
+        a.getWindow().getDecorView().setSystemUiVisibility(flags);
+    }
+
+    /**
+     * ZYRO / Developer word gradient stops. Dark mode keeps the bright
+     * sky-violet-pink; light mode uses darker stops of the same
+     * blue-violet-pink identity so the word stays readable on pale glass.
+     */
+    public static int[] titleGradientColors() {
+        if (dark) {
+            return new int[]{Color.parseColor("#38BDF8"),
+                    Color.parseColor("#A855F7"), Color.parseColor("#FF2D55")};
+        }
+        return new int[]{Color.parseColor("#0369A1"),
+                Color.parseColor("#6D28D9"), Color.parseColor("#BE123C")};
+    }
+
     public static int dp(Context c, int v) {
         return Math.round(v * c.getResources().getDisplayMetrics().density);
     }
@@ -128,12 +162,13 @@ public final class Ui {
         return rounded(GLASS_STRONG, RIM, radiusDp, c);
     }
 
-    /** Meta-style flowing gradient (blue -> violet -> pink). */
+    /** Meta-style flowing gradient (blue -> violet -> pink). Ends are
+     *  deepened so small white hero/premium text keeps real contrast. */
     public static GradientDrawable accentGradient(Context c, float radiusDp) {
         GradientDrawable d = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                new int[]{Color.parseColor("#0A84FF"), Color.parseColor("#7D3AED"),
-                          Color.parseColor("#FF2D55")});
+                new int[]{Color.parseColor("#0066D6"), Color.parseColor("#6D28D9"),
+                          Color.parseColor("#D61C4E")});
         d.setCornerRadius(dp(c, (int) radiusDp));
         return d;
     }
@@ -152,6 +187,27 @@ public final class Ui {
         return t;
     }
 
+    /** Pressed/focused feedback without redesign: same shape, a clearly
+     *  stronger fill while pressed or keyboard-focused. */
+    public static StateListDrawable pressable(Drawable normal, Drawable pressed) {
+        StateListDrawable s = new StateListDrawable();
+        s.addState(new int[]{android.R.attr.state_pressed}, pressed);
+        s.addState(new int[]{android.R.attr.state_focused}, pressed);
+        s.addState(new int[]{}, normal);
+        return s;
+    }
+
+    public static Drawable primaryBackground(Context c) {
+        return pressable(solid(PRIMARY_FILL, 26, c),
+                solid(dark ? Color.parseColor("#D8DEEE")
+                           : Color.parseColor("#2A3468"), 26, c));
+    }
+
+    public static Drawable secondaryBackgroundState(Context c) {
+        return pressable(secondaryBackground(c, 26),
+                rounded(GLASS_STRONG, BTN_BORDER, 26, 1.5f, c));
+    }
+
     /** Premium monochrome primary: white on dark, deep ink navy on light. */
     public static Button primary(Context c, String s) {
         Button b = new Button(c);
@@ -160,7 +216,7 @@ public final class Ui {
         b.setTextSize(16);
         b.setTypeface(Typeface.DEFAULT_BOLD);
         b.setTextColor(PRIMARY_TEXT);
-        b.setBackground(solid(PRIMARY_FILL, 26, c));
+        b.setBackground(primaryBackground(c));
         b.setPadding(dp(c, 18), dp(c, 12), dp(c, 18), dp(c, 12));
         b.setMinHeight(dp(c, 54));
         b.setElevation(dp(c, 4));
@@ -174,7 +230,7 @@ public final class Ui {
         b.setTextSize(15);
         b.setTypeface(Typeface.DEFAULT_BOLD);
         b.setTextColor(BTN_TEXT);
-        b.setBackground(secondaryBackground(c, 26));
+        b.setBackground(secondaryBackgroundState(c));
         b.setPadding(dp(c, 16), dp(c, 10), dp(c, 16), dp(c, 10));
         b.setMinHeight(dp(c, 48));
         return b;
@@ -193,11 +249,14 @@ public final class Ui {
 
     public static void setChipSelected(Context c, Button b, boolean selected) {
         if (selected) {
-            b.setBackground(solid(PRIMARY_FILL, 21, c));
+            b.setBackground(pressable(solid(PRIMARY_FILL, 21, c),
+                    solid(dark ? Color.parseColor("#D8DEEE")
+                               : Color.parseColor("#2A3468"), 21, c)));
             b.setTextColor(PRIMARY_TEXT);
             b.setTypeface(Typeface.DEFAULT_BOLD);
         } else {
-            b.setBackground(secondaryBackground(c, 21));
+            b.setBackground(pressable(secondaryBackground(c, 21),
+                    rounded(GLASS_STRONG, BTN_BORDER, 21, 1.5f, c)));
             b.setTextColor(BTN_TEXT);
             b.setTypeface(Typeface.DEFAULT_BOLD);
         }
@@ -212,7 +271,7 @@ public final class Ui {
         b.setEnabled(enabled);
         b.setAlpha(1f);
         if (enabled) {
-            b.setBackground(solid(PRIMARY_FILL, 26, c));
+            b.setBackground(primaryBackground(c));
             b.setTextColor(PRIMARY_TEXT);
         } else {
             b.setBackground(rounded(DISABLED_FILL, BTN_BORDER, 26, 1.5f, c));
@@ -224,7 +283,7 @@ public final class Ui {
         b.setEnabled(enabled);
         b.setAlpha(1f);
         if (enabled) {
-            b.setBackground(secondaryBackground(c, 26));
+            b.setBackground(secondaryBackgroundState(c));
             b.setTextColor(BTN_TEXT);
         } else {
             b.setBackground(rounded(DISABLED_FILL, BTN_BORDER, 26, 1.5f, c));
