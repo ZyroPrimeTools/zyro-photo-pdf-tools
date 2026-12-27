@@ -84,7 +84,15 @@ public class CropView extends View {
 
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
         super.onSizeChanged(w, h, ow, oh);
-        centre();
+        if (bitmap != null && ow > 0 && oh > 0 && (w != ow || h != oh)) {
+            // Preserve the user's pan across a resize (rotation, font or
+            // window change) instead of snapping back to centre.
+            offsetX *= (float) w / ow;
+            offsetY *= (float) h / oh;
+            clamp();
+        } else {
+            centre();
+        }
     }
 
     @Override protected void onDraw(Canvas canvas) {
@@ -112,7 +120,9 @@ public class CropView extends View {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 lastX = e.getX(); lastY = e.getY();
-                getParent().requestDisallowInterceptTouchEvent(true);
+                if (getParent() != null) {
+                    getParent().requestDisallowInterceptTouchEvent(true);
+                }
                 return true;
             case MotionEvent.ACTION_MOVE:
                 if (e.getPointerCount() == 1 && bitmap != null) {
@@ -125,7 +135,9 @@ public class CropView extends View {
                 return true;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
-                getParent().requestDisallowInterceptTouchEvent(false);
+                if (getParent() != null) {
+                    getParent().requestDisallowInterceptTouchEvent(false);
+                }
                 performClick();
                 return true;
             default:
