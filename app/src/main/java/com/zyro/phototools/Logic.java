@@ -54,12 +54,17 @@ public final class Logic {
         return Math.max(1, (int) Math.round((double) origW * newH / origH));
     }
 
-    /** Sample size (power of two) so decoded image is at most maxDim on the long side. */
+    /**
+     * Sample size (power of two) so the DECODED image is at most maxDim on
+     * the long side (ceil division, so 8001px at sample 2 = 4001px decoded
+     * still steps up). This caps decode memory and prevents OOM on huge
+     * photos before the exact post-decode scale in ImageUtil.load.
+     */
     public static int sampleSize(int w, int h, int maxDim) {
+        if (w <= 0 || h <= 0 || maxDim <= 0) return 1;
+        int longest = Math.max(w, h);
         int s = 1;
-        while (Math.max(w, h) / (s * 2) >= maxDim && s < 64) s *= 2;
-        // also step once more if still far above the cap
-        while (Math.max(w, h) / s > maxDim * 2 && s < 64) s *= 2;
+        while (s < 1024 && (longest + s - 1) / s > maxDim) s *= 2;
         return s;
     }
 
