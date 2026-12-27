@@ -23,34 +23,42 @@ public final class HistoryStore {
 
     private HistoryStore() {}
 
-    public static List<Item> load(Context c) {
+    public static synchronized List<Item> load(Context c) {
         List<Item> out = new ArrayList<>();
+        if (c == null) return out;
         try {
             String raw = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                     .getString(KEY, "[]");
-            JSONArray arr = new JSONArray(raw);
+            JSONArray arr = new JSONArray(raw == null ? "[]" : raw);
             for (int i = 0; i < arr.length(); i++) {
-                JSONObject o = arr.getJSONObject(i);
-                Item it = new Item();
-                it.uri = o.optString("uri");
-                it.name = o.optString("name");
-                it.kind = o.optString("kind");
-                it.path = o.optString("path");
-                it.size = o.optLong("size");
-                it.time = o.optLong("time");
-                out.add(it);
+                // Per-item guard: one corrupt entry never hides the rest.
+                try {
+                    JSONObject o = arr.optJSONObject(i);
+                    if (o == null) continue;
+                    Item it = new Item();
+                    it.uri = o.optString("uri");
+                    it.name = o.optString("name");
+                    it.kind = o.optString("kind");
+                    it.path = o.optString("path");
+                    it.size = o.optLong("size");
+                    it.time = o.optLong("time");
+                    if (it.uri == null || it.uri.isEmpty()) continue;
+                    out.add(it);
+                } catch (Exception ignored) { }
             }
         } catch (Exception ignored) { }
         return out;
     }
 
-    public static void add(Context c, Uri uri, String name, String kind, long size, String path) {
+    public static synchronized void add(Context c, Uri uri, String name,
+                                        String kind, long size, String path) {
+        if (c == null || uri == null) return;
         List<Item> items = load(c);
         Item it = new Item();
         it.uri = uri.toString();
-        it.name = name;
-        it.kind = kind;
-        it.path = path;
+        it.name = name == null ? "" : name;
+        it.kind = kind == null ? "" : kind;
+        it.path = path == null ? "" : path;
         it.size = size;
         it.time = System.currentTimeMillis();
         items.add(0, it);
@@ -58,10 +66,12 @@ public final class HistoryStore {
         save(c, items);
     }
 
-    public static void remove(Context c, Item target) {
+    public static synchronized void remove(Context c, Item target) {
+        if (c == null || target == null || target.uri == null) return;
         List<Item> items = load(c);
         for (int i = items.size() - 1; i >= 0; i--) {
-            if (items.get(i).uri.equals(target.uri) && items.get(i).time == target.time) {
+            if (target.uri.equals(items.get(i).uri)
+                    && items.get(i).time == target.time) {
                 items.remove(i);
             }
         }
@@ -69,14 +79,17 @@ public final class HistoryStore {
     }
 
     /** Clear the History list only. Saved files stay on the phone. */
-    public static void clear(Context c) {
+    public static synchronized void clear(Context c) {
+        if (c == null) return;
         save(c, new ArrayList<>());
     }
 
     private static void save(Context c, List<Item> items) {
+        if (c == null || items == null) return;
         try {
             JSONArray arr = new JSONArray();
             for (Item it : items) {
+                if (it == null) continue;
                 JSONObject o = new JSONObject();
                 o.put("uri", it.uri);
                 o.put("name", it.name);
