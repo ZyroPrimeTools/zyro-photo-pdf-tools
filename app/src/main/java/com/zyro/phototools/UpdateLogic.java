@@ -187,6 +187,43 @@ public final class UpdateLogic {
         return out.toString();
     }
 
+    // ---- Smooth download progress (pure, unit tested) ----
+
+    /** Percent 0..100, or -1 when total is unknown. Never above 100. */
+    public static int progressPercent(long done, long total) {
+        if (total <= 0) return -1;
+        if (done <= 0) return 0;
+        long pct = done * 100 / total;
+        return pct > 100 ? 100 : (int) pct;
+    }
+
+    /** Human size: "254 KB", "1.2 MB". */
+    public static String formatBytes(long bytes) {
+        if (bytes < 0) return "?";
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024 * 1024) return Math.round(bytes / 1024.0) + " KB";
+        return String.format(java.util.Locale.US, "%.1f MB",
+                bytes / (1024.0 * 1024.0));
+    }
+
+    /** Human speed: "820 KB/s", "2.4 MB/s", "" when unknown. */
+    public static String formatSpeed(long bytesPerSecond) {
+        if (bytesPerSecond <= 0) return "";
+        return formatBytes(bytesPerSecond) + "/s";
+    }
+
+    /**
+     * Notification progress throttle: refresh at most every 500 ms,
+     * always on the first and the final (100%) update, and whenever the
+     * percent jumps by 5 or more so it never looks stuck.
+     */
+    public static boolean shouldNotifyProgress(long lastMs, int lastPct,
+                                               long nowMs, int pct) {
+        if (lastPct < 0 || pct >= 100) return true;
+        if (pct - lastPct >= 5) return true;
+        return nowMs - lastMs >= 500 && pct != lastPct;
+    }
+
     /** Background auto-check throttle: at most once per interval. */
     public static boolean shouldAutoCheck(long lastCheckMs, long nowMs,
                                           long intervalMs) {
