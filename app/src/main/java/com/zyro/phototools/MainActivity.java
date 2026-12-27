@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -51,6 +52,8 @@ public class MainActivity extends Activity {
 
     private String screen = "home";
     private boolean busy = false;
+    private ScrollView pageScroll;
+    private int pendingScrollY = -1;
 
     // Photo Size Reducer state
     private ImageUtil.Picked red;
@@ -112,14 +115,59 @@ public class MainActivity extends Activity {
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         Ui.init(this);
-        getWindow().setStatusBarColor(Ui.BG);
-        getWindow().setNavigationBarColor(Ui.BG);
+        Ui.applyBarAppearance(this);
         showHome();
         // Background updates: periodic job + throttled app-start check.
         // A downloaded update is never downloaded again (see Updater).
         Updater.scheduleBackgroundCheck(this);
         Updater.maybeAutoCheck(this, updateCallback());
         handleUpdateIntent(getIntent());
+    }
+
+    /**
+     * System dark/light, font scale, locale and friends arrive here
+     * (manifest configChanges) instead of recreating the activity, so the
+     * session, picked photos and typed values are never wiped. Only a
+     * real dark/light flip re-themes, in place, keeping screen + scroll.
+     */
+    @Override public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        boolean wasDark = Ui.dark;
+        Ui.init(this);
+        Ui.applyBarAppearance(this);
+        if (Ui.dark != wasDark) {
+            pendingScrollY = pageScroll == null ? -1 : pageScroll.getScrollY();
+            showCurrentScreen();
+        }
+        // fontScale/locale only: sp text rescales itself, nothing rebuilt.
+    }
+
+    private void showCurrentScreen() {
+        switch (screen) {
+            case "reducer": showReducer(); break;
+            case "passport": showPassport(); break;
+            case "resize": showResize(); break;
+            case "imgpdf": showImageToPdf(); break;
+            case "pdfimg": showPdfToImages(); break;
+            case "formpass": showFormPass(); break;
+            case "history": showHistory(); break;
+            case "premium": showPremium(); break;
+            case "settings": showSettings(); break;
+            case "privacy": showPrivacy(); break;
+            case "about": showAbout(); break;
+            default: showHome(); break;
+        }
+    }
+
+    /** Monochrome dialog in the current mode (never blue buttons). */
+    private AlertDialog.Builder dialog() {
+        return new AlertDialog.Builder(this,
+                Ui.dark ? R.style.AppDialogDark : R.style.AppDialogLight);
+    }
+
+    /** Show only while the activity is alive (worker/update callbacks). */
+    private void showSafe(AlertDialog.Builder b) {
+        if (!isFinishing() && !isDestroyed()) b.show();
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -184,6 +232,12 @@ public class MainActivity extends Activity {
         LinearLayout shell = Ui.column(this);
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
+        pageScroll = scroll;
+        if (pendingScrollY >= 0) {
+            final int y = pendingScrollY;
+            pendingScrollY = -1;
+            scroll.post(() -> scroll.scrollTo(0, y));
+        }
         LinearLayout col = Ui.column(this);
         col.setPadding(Ui.dp(this, 20), Ui.dp(this, 18), Ui.dp(this, 20), Ui.dp(this, 28));
         scroll.addView(col);
@@ -239,6 +293,7 @@ public class MainActivity extends Activity {
             b.setGravity(Gravity.CENTER_HORIZONTAL);
             b.setClickable(true);
             b.setFocusable(true);
+            b.setContentDescription(it[1] + " tab");
             int fg = active ? Ui.BTN_TEXT : Ui.MUTED;
             View tabIcon = Icons.view(this, tabIcons[i], fg, 20);
             LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(
@@ -292,6 +347,7 @@ public class MainActivity extends Activity {
             chips.add(b);
             final int idx = i;
             b.setOnClickListener(v -> {
+                if (busy) { toast("Please wait, work is in progress"); return; }
                 for (int j = 0; j < chips.size(); j++) {
                     Ui.setChipSelected(this, chips.get(j), j == idx);
                 }
@@ -349,7 +405,10 @@ public class MainActivity extends Activity {
         return cb;
     }
 
-    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
+    private void toast(String s) {
+        if (isFinishing() || isDestroyed()) return;
+        Toast.makeText(this, s, Toast.LENGTH_LONG).show();
+    }
 
     private void share(Uri uri, String mime) {
         try {
@@ -431,7 +490,8 @@ public class MainActivity extends Activity {
                 pdfUris.addAll(uris);
                 pdfResult = null; pdfSaved = null;
             }
-            showImageToPdf();
+            if (screen.equals("imgpdf")) showImageToPdf();
+            else toast("Photos added to Image to PDF");
             return;
         }
         Uri uri = data.getData();
@@ -443,7 +503,8 @@ public class MainActivity extends Activity {
             pdfImgResult = null;
             pdfImgSaved.clear();
             countPdfPages();
-            showPdfToImages();
+            if (screen.equals("pdfimg")) showPdfToImages();
+            else toast("PDF loaded in PDF to Images");
             return;
         }
         loadPicked(req, uri);
@@ -455,14 +516,22 @@ public class MainActivity extends Activity {
             try {
                 ImageUtil.Picked p = ImageUtil.load(this, uri, 4000);
                 runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    // Rebuild only if the user is still on that screen;
+                    // otherwise keep their place and just tell them.
                     if (req == REQ_REDUCER) {
-                        red = p; redResult = null; redSaved = null; showReducer();
+                        red = p; redResult = null; redSaved = null;
+                        if (screen.equals("reducer")) showReducer();
+                        else toast("Photo loaded in Photo Size");
                     } else if (req == REQ_PASSPORT) {
                         pass = p; passResult = null; passSaved = null; sheetSaved = null;
                         passZoom = 1f;
-                        showPassport();
+                        if (screen.equals("passport")) showPassport();
+                        else toast("Photo loaded in Passport Photo");
                     } else if (req == REQ_RESIZE) {
-                        res = p; resResult = null; resSaved = null; showResize();
+                        res = p; resResult = null; resSaved = null;
+                        if (screen.equals("resize")) showResize();
+                        else toast("Photo loaded in Resize & Convert");
                     } else if (req >= REQ_FORM_BASE) {
                         FormPass.Preset preset = currentPreset();
                         int slot = req - REQ_FORM_BASE;
@@ -470,7 +539,8 @@ public class MainActivity extends Activity {
                             fpPicked.put(preset.id + ":" + preset.items[slot].key, p);
                         }
                         fpResult = null; fpSaved.clear();
-                        refreshFormPassBody();
+                        if (screen.equals("formpass")) refreshFormPassBody();
+                        else toast("Photo loaded in Form Pass");
                     }
                 });
             } catch (Exception e) {
@@ -481,7 +551,7 @@ public class MainActivity extends Activity {
 
     /** One locked single line: never wraps; font shrinks just enough to fit. */
     private TextView heroLine(String s) {
-        TextView t = Ui.text(this, s, 14, Color.parseColor("#E8EEFF"), false);
+        TextView t = Ui.text(this, s, 14, Color.WHITE, false);
         t.setSingleLine(true);
         t.setEllipsize(null);
         float availDp = getResources().getDisplayMetrics().widthPixels
@@ -550,9 +620,7 @@ public class MainActivity extends Activity {
             t.addOnLayoutChangeListener((v, l, top, r, b, ol, ot, orr, ob) -> {
                 t.getPaint().setShader(new LinearGradient(0, 0,
                         Math.max(1, t.getWidth()), 0,
-                        new int[]{Color.parseColor("#38BDF8"),
-                                Color.parseColor("#A855F7"),
-                                Color.parseColor("#FF2D55")},
+                        Ui.titleGradientColors(),
                         null, Shader.TileMode.CLAMP));
                 t.invalidate();
             });
@@ -651,13 +719,21 @@ public class MainActivity extends Activity {
         if (ad != null) col.addView(ad, Ui.withTop(Ui.matchWrap(), this, 12));
     }
 
+    // id, (unused), title, subtitle, hidden search keywords
     private static final String[][] TOOLS = {
-        {"formpass", "", "Form Pass", "FPSC · PPSC · IBPS · UPSC ready"},
-        {"reducer", "", "Photo Size", "Exact KB for any form"},
-        {"passport", "", "Passport Photo", "Print-ready sheet"},
-        {"imgpdf", "", "Image to PDF", "A4 · Letter · Fit"},
-        {"pdfimg", "", "PDF to Images", "Every page"},
-        {"resize", "", "Resize & Convert", "JPG, PNG, WebP"},
+        {"formpass", "", "Form Pass", "FPSC · PPSC · IBPS · UPSC ready",
+         "compress signature sign cnic passport fpsc ppsc nts ibps ssc "
+                 + "upsc dgip form photo kb size checker pack job exam"},
+        {"reducer", "", "Photo Size", "Exact KB for any form",
+         "compress compression shrink reduce smaller kb size form photo"},
+        {"passport", "", "Passport Photo", "Print-ready sheet",
+         "passport photo id visa print sheet 35x45 crop"},
+        {"imgpdf", "", "Image to PDF", "A4 · Letter · Fit",
+         "jpg jpeg png image photo to pdf convert document merge"},
+        {"pdfimg", "", "PDF to Images", "Every page",
+         "pdf to jpg jpeg image photo pages convert extract"},
+        {"resize", "", "Resize & Convert", "JPG, PNG, WebP",
+         "resize convert jpg png webp dimensions width height scale format"},
     };
 
     private int toolIcon(String id) {
@@ -675,9 +751,13 @@ public class MainActivity extends Activity {
         box.removeAllViews();
         List<String[]> shown = new ArrayList<>();
         for (String[] t : TOOLS) {
-            if (query.isEmpty()
-                    || t[2].toLowerCase(Locale.US).contains(query)
-                    || t[3].toLowerCase(Locale.US).contains(query)) shown.add(t);
+            String hay = (t[2] + " " + t[3] + " " + t[4])
+                    .toLowerCase(Locale.US);
+            boolean match = true;
+            for (String word : query.split("\\s+")) {
+                if (!word.isEmpty() && !hay.contains(word)) match = false;
+            }
+            if (query.isEmpty() || match) shown.add(t);
         }
         if (shown.isEmpty()) {
             LinearLayout card = Ui.card(this);
@@ -715,6 +795,10 @@ public class MainActivity extends Activity {
             rowIn.addView(texts, tp);
             rowIn.addView(Ui.text(this, "›", 26, Ui.MUTED, false));
             wide.addView(rowIn, Ui.matchWrap());
+            wide.setFocusable(true);
+            wide.setContentDescription(t[2] + ". " + t[3]);
+            wide.setBackground(Ui.pressable(Ui.glass(this, 26),
+                    Ui.glassStrong(this, 26)));
             wide.setOnClickListener(v -> openTool(t[0]));
             box.addView(wide, Ui.withTop(Ui.matchWrap(), this, 12));
         }
@@ -750,6 +834,10 @@ public class MainActivity extends Activity {
                 Ui.withTop(Ui.matchWrap(), this, 12));
         card.addView(Ui.text(this, t[3], 13, Ui.MUTED, false),
                 Ui.withTop(Ui.matchWrap(), this, 3));
+        card.setFocusable(true);
+        card.setContentDescription(t[2] + ". " + t[3]);
+        card.setBackground(Ui.pressable(Ui.glass(this, 26),
+                Ui.glassStrong(this, 26)));
         card.setOnClickListener(v -> openTool(t[0]));
         return card;
     }
@@ -762,6 +850,7 @@ public class MainActivity extends Activity {
                 "Make a photo small enough for online forms, jobs and admissions.", true);
 
         Button pick = Ui.primary(this, red == null ? "Pick Photo" : "Pick Another Photo");
+        Ui.setPrimaryEnabled(this, pick, !busy);
         pick.setOnClickListener(v -> pickImage(REQ_REDUCER, false));
         col.addView(pick, Ui.matchWrap());
 
@@ -835,13 +924,14 @@ public class MainActivity extends Activity {
         run.setText("Working...");
         final int targetKb = redTargetKb;
         final int dim = redDim;
+        final ImageUtil.Picked src = red; // result always matches this photo
         new Thread(() -> {
             try {
-                Bitmap base = red.bitmap;
+                Bitmap base = src.bitmap;
                 boolean cropped = false;
-                if (dim == 1) { base = ImageUtil.cropToExact(red.bitmap, 413, 531); cropped = true; }
-                else if (dim == 2) { base = ImageUtil.cropToExact(red.bitmap, 600, 600); cropped = true; }
-                else if (dim == 3) { base = ImageUtil.cropToExact(red.bitmap, 800, 800); cropped = true; }
+                if (dim == 1) { base = ImageUtil.cropToExact(src.bitmap, 413, 531); cropped = true; }
+                else if (dim == 2) { base = ImageUtil.cropToExact(src.bitmap, 600, 600); cropped = true; }
+                else if (dim == 3) { base = ImageUtil.cropToExact(src.bitmap, 800, 800); cropped = true; }
 
                 long target = Logic.kbToBytes(targetKb);
                 byte[] best = null;
@@ -884,18 +974,19 @@ public class MainActivity extends Activity {
                             ? "Done. Saved under " + targetKb + " KB."
                             : "Could not reach " + targetKb + " KB with this photo. "
                               + "Saved the smallest result possible.")
-                            + "\nBefore: " + Logic.formatSize(red.origBytes)
-                            + " (" + red.origW + " x " + red.origH + ")"
+                            + "\nBefore: " + Logic.formatSize(src.origBytes)
+                            + " (" + src.origW + " x " + src.origH + ")"
                             + "\nAfter: " + Logic.formatSize(saved.size)
                             + " (" + fw + " x " + fh + ")"
                             + "\nSaved to " + saved.path;
-                    showReducer();
+                    if (screen.equals("reducer")) showReducer();
+                    else toast("Photo saved under " + targetKb + " KB");
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     busy = false;
                     toast("Something went wrong. Please try again.");
-                    showReducer();
+                    if (screen.equals("reducer")) showReducer();
                 });
             }
         }).start();
@@ -909,6 +1000,7 @@ public class MainActivity extends Activity {
                 "Drag to position your face. Pinch or use the slider to zoom.", true);
 
         Button pick = Ui.primary(this, pass == null ? "Pick Photo" : "Pick Another Photo");
+        Ui.setPrimaryEnabled(this, pick, !busy);
         pick.setOnClickListener(v -> pickImage(REQ_PASSPORT, false));
         col.addView(pick, Ui.matchWrap());
 
@@ -1017,13 +1109,15 @@ public class MainActivity extends Activity {
                             : "Passport photo saved: 413 x 531 JPG.")
                             + "\nSize: " + Logic.formatSize(saved.size)
                             + "\nSaved to " + saved.path;
-                    showPassport();
+                    if (screen.equals("passport")) showPassport();
+                    else toast(sheet ? "Passport sheet saved"
+                            : "Passport photo saved");
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     busy = false;
                     toast("Something went wrong. Please try again.");
-                    showPassport();
+                    if (screen.equals("passport")) showPassport();
                 });
             }
         }).start();
@@ -1037,6 +1131,7 @@ public class MainActivity extends Activity {
                 "Change photo size and format: JPG, PNG or WebP.", true);
 
         Button pick = Ui.primary(this, res == null ? "Pick Photo" : "Pick Another Photo");
+        Ui.setPrimaryEnabled(this, pick, !busy);
         pick.setOnClickListener(v -> pickImage(REQ_RESIZE, false));
         col.addView(pick, Ui.matchWrap());
 
@@ -1142,23 +1237,24 @@ public class MainActivity extends Activity {
         run.setText("Working...");
         final int format = resFormat, quality = resQuality;
         final boolean keepAspect = resKeepAspect;
+        final ImageUtil.Picked src = res; // result matches this photo
         new Thread(() -> {
             try {
                 int outW = tw, outH = th;
                 if (keepAspect) {
-                    double s = Math.min((double) tw / res.bitmap.getWidth(),
-                            (double) th / res.bitmap.getHeight());
-                    outW = Math.max(1, (int) Math.round(res.bitmap.getWidth() * s));
-                    outH = Math.max(1, (int) Math.round(res.bitmap.getHeight() * s));
+                    double s = Math.min((double) tw / src.bitmap.getWidth(),
+                            (double) th / src.bitmap.getHeight());
+                    outW = Math.max(1, (int) Math.round(src.bitmap.getWidth() * s));
+                    outH = Math.max(1, (int) Math.round(src.bitmap.getHeight() * s));
                 }
-                Bitmap out = Bitmap.createScaledBitmap(res.bitmap, outW, outH, true);
+                Bitmap out = Bitmap.createScaledBitmap(src.bitmap, outW, outH, true);
                 Bitmap.CompressFormat fmt;
                 String ext, mime;
                 if (format == 1) { fmt = Bitmap.CompressFormat.PNG; ext = "png"; mime = "image/png"; }
                 else if (format == 2) { fmt = ImageUtil.webpFormat(); ext = "webp"; mime = "image/webp"; }
                 else { fmt = Bitmap.CompressFormat.JPEG; ext = "jpg"; mime = "image/jpeg"; }
                 byte[] bytes = ImageUtil.compress(out, fmt, quality);
-                if (out != res.bitmap) out.recycle();
+                if (out != src.bitmap) out.recycle();
                 ImageUtil.Saved saved = ImageUtil.saveImage(this, bytes,
                         "Zyro_" + outW + "x" + outH, ext, mime);
                 HistoryStore.add(this, saved.uri, saved.name, "Resize & Convert",
@@ -1169,16 +1265,17 @@ public class MainActivity extends Activity {
                     resSaved = saved;
                     resSavedMime = mime;
                     resResult = "Done. Saved " + fw2 + " x " + fh2 + " " + ext.toUpperCase(Locale.US)
-                            + ".\nBefore: " + Logic.formatSize(res.origBytes)
+                            + ".\nBefore: " + Logic.formatSize(src.origBytes)
                             + "\nAfter: " + Logic.formatSize(saved.size)
                             + "\nSaved to " + saved.path;
-                    showResize();
+                    if (screen.equals("resize")) showResize();
+                    else toast("Resized photo saved");
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     busy = false;
                     toast("Something went wrong. Please try again.");
-                    showResize();
+                    if (screen.equals("resize")) showResize();
                 });
             }
         }).start();
@@ -1193,6 +1290,7 @@ public class MainActivity extends Activity {
 
         Button pick = Ui.primary(this,
                 pdfUris.isEmpty() ? "Pick Photos" : "Add More Photos");
+        Ui.setPrimaryEnabled(this, pick, !busy);
         pick.setOnClickListener(v -> pickImage(REQ_IMG_PDF, true));
         col.addView(pick, Ui.matchWrap());
 
@@ -1217,12 +1315,14 @@ public class MainActivity extends Activity {
 
             LinearLayout row = Ui.row(this);
             Button removeLast = Ui.secondary(this, "Remove Last");
+            Ui.setSecondaryEnabled(this, removeLast, !busy);
             removeLast.setOnClickListener(v -> {
                 if (!pdfUris.isEmpty()) pdfUris.remove(pdfUris.size() - 1);
                 pdfResult = null; pdfSaved = null;
                 showImageToPdf();
             });
             Button clear = Ui.secondary(this, "Clear All");
+            Ui.setSecondaryEnabled(this, clear, !busy);
             clear.setOnClickListener(v -> {
                 pdfUris.clear();
                 pdfResult = null; pdfSaved = null;
@@ -1291,13 +1391,14 @@ public class MainActivity extends Activity {
                             + (uris.size() == 1 ? " page" : " pages")
                             + ", " + Logic.formatSize(saved.size)
                             + "\nSaved to " + saved.path;
-                    showImageToPdf();
+                    if (screen.equals("imgpdf")) showImageToPdf();
+                    else toast("PDF created and saved");
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     busy = false;
                     toast("Could not create the PDF. One photo may be damaged.");
-                    showImageToPdf();
+                    if (screen.equals("imgpdf")) showImageToPdf();
                 });
             } finally {
                 doc.close();
@@ -1337,6 +1438,7 @@ public class MainActivity extends Activity {
                 "Turn every page of a PDF into a JPG photo.", true);
 
         Button pick = Ui.primary(this, pdfInUri == null ? "Pick PDF" : "Pick Another PDF");
+        Ui.setPrimaryEnabled(this, pick, !busy);
         pick.setOnClickListener(v -> pickPdf());
         col.addView(pick, Ui.matchWrap());
 
@@ -1455,7 +1557,9 @@ public class MainActivity extends Activity {
                             + " as JPG photos in Pictures/ZyroTools."
                             + (err != null ? "\nStopped early: " + err : "");
                 }
-                showPdfToImages();
+                if (screen.equals("pdfimg")) showPdfToImages();
+                else toast(err != null && saved.isEmpty()
+                        ? err : "PDF pages saved as photos");
             });
         }).start();
     }
@@ -1473,8 +1577,8 @@ public class MainActivity extends Activity {
     private void showFormPass() {
         screen = "formpass";
         LinearLayout col = page("Form Pass",
-                "Pick your form. We set the exact size and check every rule "
-                        + "before you upload.", true);
+                "Pick your form. We set the exact size and check size, "
+                        + "dimensions and format before you upload.", true);
 
         col.addView(label("Your form"), Ui.matchWrap());
         String[] names = new String[FormPass.PRESETS.length + 1];
@@ -1573,6 +1677,8 @@ public class MainActivity extends Activity {
             Button pick = picked == null
                     ? Ui.primary(this, "Pick " + spec.label)
                     : Ui.secondary(this, "Pick Another " + spec.label);
+            if (picked == null) Ui.setPrimaryEnabled(this, pick, !busy);
+            else Ui.setSecondaryEnabled(this, pick, !busy);
             final int slot = i;
             pick.setOnClickListener(v -> pickImage(REQ_FORM_BASE + slot, false));
             card.addView(pick, Ui.withTop(Ui.matchWrap(), this, 12));
@@ -1691,8 +1797,10 @@ public class MainActivity extends Activity {
     }
 
     private void refreshFormPassBody() {
-        if (screen.equals("formpass") && fpBody != null) fillFormPassBody(fpBody);
-        else showFormPass();
+        if (screen.equals("formpass") && fpBody != null) {
+            fillFormPassBody(fpBody);
+        }
+        // Elsewhere: leave the user where they are; callers toast.
     }
 
     private void shareFormPack() {
@@ -1744,13 +1852,14 @@ public class MainActivity extends Activity {
         if (bestInRange != null) {
             // Lift a low result toward the safe middle when a minimum exists.
             if (spec.minKb > 0 && bestInRange.length < targetBytes) {
-                return FormPass.padJpegTo(bestInRange, targetBytes);
+                return FormPass.padJpegTo(bestInRange, targetBytes, maxBytes);
             }
             return bestInRange;
         }
         if (largestUnderMax != null && spec.minKb > 0) {
-            // Everything encoded below the minimum: pad up into the range.
-            return FormPass.padJpegTo(largestUnderMax, targetBytes);
+            // Everything encoded below the minimum: pad up into the range,
+            // never past the form maximum.
+            return FormPass.padJpegTo(largestUnderMax, targetBytes, maxBytes);
         }
         if (largestUnderMax != null) return largestUnderMax;
         return smallest; // still over max at exact dimensions: checker will FAIL honestly
@@ -1767,7 +1876,11 @@ public class MainActivity extends Activity {
         }
         busy = true;
         Ui.setPrimaryEnabled(this, run, false);
-        run.setText("Checking every rule...");
+        run.setText("Checking size and format...");
+        // Snapshot: the pack is built from exactly these picked files,
+        // even if the user navigates around while it runs.
+        final java.util.Map<String, ImageUtil.Picked> pickedSnapshot =
+                new java.util.HashMap<>(fpPicked);
         new Thread(() -> {
             try {
                 String folder = "Pictures/ZyroTools/FormPack_"
@@ -1777,7 +1890,8 @@ public class MainActivity extends Activity {
                 StringBuilder report = new StringBuilder();
                 boolean everythingPass = true;
                 for (FormPass.ItemSpec spec : preset.items) {
-                    ImageUtil.Picked picked = fpPicked.get(preset.id + ":" + spec.key);
+                    ImageUtil.Picked picked =
+                            pickedSnapshot.get(preset.id + ":" + spec.key);
                     byte[] bytes = encodeForSpec(picked.bitmap, spec);
                     int outW = spec.width > 0 ? spec.width : picked.bitmap.getWidth();
                     int outH = spec.height > 0 ? spec.height : picked.bitmap.getHeight();
@@ -1795,10 +1909,13 @@ public class MainActivity extends Activity {
                         report.append("   ").append(c.pass ? "✓" : "✗").append(' ')
                                 .append(c.label).append(": ").append(c.detail).append('\n');
                     }
-                    report.append("   Background: ").append(spec.background).append('\n');
+                    report.append("   Background reminder (check yourself, "
+                            + "not verified by the app): ")
+                            .append(spec.background).append('\n');
                 }
                 final String head = everythingPass
-                        ? "✓ Form Pack ready. Every rule passed.\n"
+                        ? "✓ Form Pack ready. Size, dimensions and format "
+                                + "passed.\n"
                         : "Form Pack saved, but check the ✗ lines below before uploading.\n";
                 final String text = head + "\n" + report
                         + "\nSaved in " + folder
@@ -1808,13 +1925,14 @@ public class MainActivity extends Activity {
                     fpSaved.clear();
                     fpSaved.addAll(saved);
                     fpResult = text;
-                    refreshFormPassBody();
+                    if (screen.equals("formpass")) refreshFormPassBody();
+                    else toast("Form Pack ready in Pictures/ZyroTools");
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     busy = false;
                     toast("Something went wrong. Please try again.");
-                    refreshFormPassBody();
+                    if (screen.equals("formpass")) refreshFormPassBody();
                 });
             }
         }).start();
@@ -1855,9 +1973,17 @@ public class MainActivity extends Activity {
             Uri uri = Uri.parse(it.uri);
             LinearLayout row = Ui.row(this);
             Button open = Ui.secondary(this, "Open");
-            open.setOnClickListener(v -> openFile(uri, mime));
+            open.setOnClickListener(v -> {
+                if (historyFileExists(uri)) openFile(uri, mime);
+                else toast("This file was deleted or moved. "
+                        + "It is no longer on the phone.");
+            });
             Button share = Ui.secondary(this, "Share");
-            share.setOnClickListener(v -> share(uri, mime));
+            share.setOnClickListener(v -> {
+                if (historyFileExists(uri)) share(uri, mime);
+                else toast("This file was deleted or moved. "
+                        + "It is no longer on the phone.");
+            });
             Button delete = Ui.secondary(this, "Delete");
             delete.setTextColor(Ui.DANGER);
             delete.setOnClickListener(v -> confirmDelete(it));
@@ -1871,8 +1997,17 @@ public class MainActivity extends Activity {
         }
     }
 
+    private boolean historyFileExists(Uri uri) {
+        try (java.io.InputStream in =
+                     getContentResolver().openInputStream(uri)) {
+            return in != null;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private void confirmDelete(HistoryStore.Item it) {
-        new AlertDialog.Builder(this)
+        showSafe(dialog()
                 .setTitle("Delete this file?")
                 .setMessage(it.name + "\n\nThe file will be deleted from your phone "
                         + "and removed from History.")
@@ -1884,8 +2019,7 @@ public class MainActivity extends Activity {
                     toast("Deleted");
                     showHistory();
                 })
-                .setNegativeButton("Cancel", null)
-                .show();
+                .setNegativeButton("Cancel", null));
     }
 
     // ---------- 7. Premium ----------
@@ -1902,7 +2036,7 @@ public class MainActivity extends Activity {
         banner.addView(Ui.text(this,
                 "Planned price: $2.99/month or $14.99 lifetime. "
                         + "The final price will be set by the app owner.",
-                14, Color.parseColor("#E8EEFF"), false),
+                14, Color.WHITE, false),
                 Ui.withTop(Ui.matchWrap(), this, 4));
         col.addView(banner, Ui.matchWrap());
 
@@ -1955,16 +2089,25 @@ public class MainActivity extends Activity {
                         + "IDs, and the Google Mobile Ads SDK is integrated. "
                         + "There is no fake purchase button and nothing is locked.",
                 14, Ui.MUTED, false), Ui.withTop(Ui.matchWrap(), this, 6));
-        Button trial = Ui.secondary(this, "Watch an Ad for a Premium Trial");
-        trial.setOnClickListener(v -> AdsManager.showRewarded(this,
-                new AdsManager.RewardCallback() {
-                    @Override public void onRewardEarned() {
-                        toast("Premium trial unlocked for today");
-                    }
-                    @Override public void onUnavailable(String reason) {
-                        toast(reason);
-                    }
-                }));
+        // No dead-end promise: while ads are not connected the button is
+        // disabled with the honest label. It only becomes a real rewarded
+        // trial button once ads actually run.
+        Button trial = AdsManager.adsActive()
+                ? Ui.secondary(this, "Watch an Ad for a Premium Trial")
+                : Ui.secondary(this, "Ads not connected yet");
+        if (AdsManager.adsActive()) {
+            trial.setOnClickListener(v -> AdsManager.showRewarded(this,
+                    new AdsManager.RewardCallback() {
+                        @Override public void onRewardEarned() {
+                            toast("Premium trial unlocked for today");
+                        }
+                        @Override public void onUnavailable(String reason) {
+                            toast(reason);
+                        }
+                    }));
+        } else {
+            Ui.setSecondaryEnabled(this, trial, false);
+        }
         note.addView(trial, Ui.withTop(Ui.matchWrap(), this, 12));
         col.addView(note, Ui.withTop(Ui.matchWrap(), this, 14));
 
@@ -2012,17 +2155,17 @@ public class MainActivity extends Activity {
                     setUpdateStatus("Update " + v
                             + " is downloaded and verified. Ready to install.");
                     refreshUpdateButton();
-                    if (foreground && !installDialogShownFor.equals(v)) {
+                    if (foreground && !installDialogShownFor.equals(v)
+                            && !isFinishing() && !isDestroyed()) {
                         installDialogShownFor = v;
-                        new AlertDialog.Builder(MainActivity.this)
+                        showSafe(dialog()
                                 .setTitle("Update ready")
                                 .setMessage("Zyro " + v + " is downloaded and "
                                         + "verified. Install it now? Your "
                                         + "files and settings stay as they are.")
                                 .setPositiveButton("Install Now",
                                         (d, w) -> startInstall())
-                                .setNegativeButton("Later", null)
-                                .show();
+                                .setNegativeButton("Later", null));
                     } else if (!screen.equals("settings")) {
                         toast("Zyro update " + v + " ready. Open Settings to install.");
                     }
@@ -2109,9 +2252,21 @@ public class MainActivity extends Activity {
 
     private void setUpdateStatus(String s) {
         if (updateStatusView != null && screen.equals("settings")) {
-            // Locked to one line; longer messages shrink, never wrap.
-            updateStatusView.setTextSize(s.length() <= 52 ? 13f
-                    : s.length() <= 64 ? 11.5f : 10f);
+            // Locked to one line, measured to fit like oneLine():
+            // the font shrinks just enough, never wraps ragged.
+            float availDp = getResources().getDisplayMetrics().widthPixels
+                    / getResources().getDisplayMetrics().density - 76;
+            Paint paint = new Paint(updateStatusView.getPaint());
+            float sp = 13f;
+            paint.setTextSize(sp
+                    * getResources().getDisplayMetrics().scaledDensity);
+            while (sp > 9.5f && paint.measureText(s)
+                    > availDp * getResources().getDisplayMetrics().density) {
+                sp -= 0.5f;
+                paint.setTextSize(sp
+                        * getResources().getDisplayMetrics().scaledDensity);
+            }
+            updateStatusView.setTextSize(sp);
             updateStatusView.setText(s);
         }
     }
@@ -2162,7 +2317,7 @@ public class MainActivity extends Activity {
             }
         }
         if (!Updater.canInstall(this)) {
-            new AlertDialog.Builder(this)
+            showSafe(dialog()
                     .setTitle("Allow installs from Zyro")
                     .setMessage("Android needs your permission once, so Zyro "
                             + "can install its own update. Turn on "
@@ -2177,8 +2332,7 @@ public class MainActivity extends Activity {
                             toast("Could not open permission screen");
                         }
                     })
-                    .setNegativeButton("Later", null)
-                    .show();
+                    .setNegativeButton("Later", null));
             return;
         }
         try {
@@ -2247,8 +2401,9 @@ public class MainActivity extends Activity {
                 Ui.appearance(this), idx -> {
                     Updater.prefs(this).edit().putInt("appearance", idx).apply();
                     Ui.init(this);
-                    getWindow().setStatusBarColor(Ui.BG);
-                    getWindow().setNavigationBarColor(Ui.BG);
+                    Ui.applyBarAppearance(this);
+                    pendingScrollY = pageScroll == null
+                            ? -1 : pageScroll.getScrollY();
                     showSettings();
                 }), Ui.matchWrap());
         settingsRow(appearance, "Theme",
@@ -2307,7 +2462,7 @@ public class MainActivity extends Activity {
                         + historyCount + " file(s) in History on this phone.",
                 true);
         Button clear = Ui.secondary(this, "Clear History List");
-        clear.setOnClickListener(v -> new AlertDialog.Builder(this)
+        clear.setOnClickListener(v -> showSafe(dialog()
                 .setTitle("Clear History list?")
                 .setMessage("The list will be emptied. Your saved files "
                         + "stay on the phone.")
@@ -2316,8 +2471,7 @@ public class MainActivity extends Activity {
                     toast("History cleared");
                     showSettings();
                 })
-                .setNegativeButton("Cancel", null)
-                .show());
+                .setNegativeButton("Cancel", null)));
         privacy.addView(clear, Ui.withTop(Ui.matchWrap(), this, 10));
 
         // About + share + developer
@@ -2523,11 +2677,12 @@ public class MainActivity extends Activity {
                         + "that is too small can also be rejected.", true);
         aboutFeature(formPass, Icons.CHECK, Ui.ACCENT, "Checker report",
                 "Size, dimensions and format checked before you upload, "
-                        + "with a clear PASS or FAIL for every item.", true);
+                        + "with a clear PASS or CHECK for every item. "
+                        + "Background stays your own check.", true);
         aboutFeature(formPass, Icons.PACK, Ui.ORANGE, "Complete Form Pack",
-                "Photo, signature and CNIC front, each made to its own "
-                        + "rule and saved together in one folder, ready to "
-                        + "share.", true);
+                "Photo, signature and CNIC front, each made to its preset "
+                        + "rule, checked, and saved together in one folder, "
+                        + "ready to share.", true);
 
         // Photo and PDF tools.
         LinearLayout tools = settingsGroup(col, "Photo and PDF tools");

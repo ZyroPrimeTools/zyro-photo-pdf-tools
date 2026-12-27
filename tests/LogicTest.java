@@ -14,6 +14,7 @@ public class LogicTest {
     static byte[] padTo(int size) {
         byte[] b = new byte[size];
         b[0] = (byte) 0xFF; b[1] = (byte) 0xD8;
+        b[size - 2] = (byte) 0xFF; b[size - 1] = (byte) 0xD9; // EOI
         return b;
     }
 
@@ -52,6 +53,18 @@ public class LogicTest {
         eq("widthForHeight", Logic.widthForHeight(413, 531, 1062), 826);
         check("sample 8000->2 for 4000", Logic.sampleSize(8000, 6000, 4000) == 2);
         check("sample small 1", Logic.sampleSize(1000, 800, 4000) == 1);
+        // Decoded long side never exceeds the cap (OOM guard)
+        check("sample cap exact 4000", Logic.sampleSize(4000, 3000, 4000) == 1);
+        check("sample cap 4001 steps up", Logic.sampleSize(4001, 3000, 4000) == 2);
+        check("sample cap 8001 ceil steps up",
+                Logic.sampleSize(8001, 100, 4000) == 4);
+        check("sample cap 12000->4", Logic.sampleSize(12000, 9000, 4000) == 4);
+        check("sample cap decoded within maxDim",
+                (12000 + Logic.sampleSize(12000, 9000, 4000) - 1)
+                        / Logic.sampleSize(12000, 9000, 4000) <= 4000);
+        check("sample cap huge photo", Logic.sampleSize(50000, 40000, 2000) == 32);
+        check("sample cap bad input", Logic.sampleSize(0, 0, 4000) == 1
+                && Logic.sampleSize(8000, 6000, 0) == 1);
 
         // PDF page sizing
         int[] a4 = Logic.pdfPageSize(0, 1000, 1500);
@@ -121,18 +134,16 @@ public class LogicTest {
             }
         }
 
-        byte[] jpg = new byte[35 * 1024];
-        jpg[0] = (byte) 0xFF; jpg[1] = (byte) 0xD8; jpg[2] = (byte) 0xFF;
+        byte[] jpg = padTo(35 * 1024);
+        jpg[2] = (byte) 0xFF;
         check("isJpeg true", FormPass.isJpeg(jpg));
         check("isJpeg false", !FormPass.isJpeg(new byte[]{1, 2, 3, 4}));
         check("IBPS checker pass",
                 FormPass.allPass(FormPass.check(ibps.items[0], jpg, 200, 230)));
-        byte[] tooSmall = new byte[10 * 1024];
-        tooSmall[0] = (byte) 0xFF; tooSmall[1] = (byte) 0xD8;
+        byte[] tooSmall = padTo(10 * 1024);
         check("IBPS checker rejects too small",
                 !FormPass.allPass(FormPass.check(ibps.items[0], tooSmall, 200, 230)));
-        byte[] tooBig = new byte[60 * 1024];
-        tooBig[0] = (byte) 0xFF; tooBig[1] = (byte) 0xD8;
+        byte[] tooBig = padTo(60 * 1024);
         check("IBPS checker rejects too big",
                 !FormPass.allPass(FormPass.check(ibps.items[0], tooBig, 200, 230)));
         check("checker rejects wrong dims",
@@ -158,6 +169,38 @@ public class LogicTest {
                 FormPass.padJpegTo(padded, 10 * 1024L).length == padded.length);
         check("padded passes IBPS checker",
                 FormPass.allPass(FormPass.check(ibps.items[0], padded, 200, 230)));
+
+        // Pad never overshoots the form maximum
+        byte[] capped = FormPass.padJpegTo(small, 35 * 1024L, 20 * 1024L);
+        eq("pad clamped to max exact", capped.length, 20 * 1024L);
+        check("pad clamped still jpeg with EOI", FormPass.isJpeg(capped));
+        byte[] nearMax = padTo(20 * 1024 - 2);
+        byte[] nearPadded = FormPass.padJpegTo(nearMax, 35 * 1024L, 20 * 1024L);
+        check("pad remainder under 4 never overshoots max",
+                nearPadded.length <= 20 * 1024);
+        byte[] exactFit = FormPass.padJpegTo(padTo(1000), 1004, 1004);
+        eq("pad smallest segment exact", exactFit.length, 1004);
+
+        // Checker requires EOI: truncated JPEG fails format
+        byte[] truncated = padTo(35 * 1024);
+        truncated[truncated.length - 1] = 0;
+        check("isJpeg rejects missing EOI", !FormPass.isJpeg(truncated));
+        check("checker rejects truncated jpg",
+                !FormPass.allPass(FormPass.check(ibps.items[0], truncated, 200, 230)));
+
+        // Custom preset validation / clamping
+        FormPass.Preset wild = FormPass.customPreset(-5, 2, 99999, -1);
+        check("custom max clamped up", wild.items[0].maxKb == 5);
+        check("custom min clamped", wild.items[0].minKb == 0);
+        check("custom width clamped", wild.items[0].width == 4000);
+        check("custom height clamped", wild.items[0].height == 10);
+        FormPass.Preset inverted = FormPass.customPreset(80, 50, 413, 531);
+        check("custom min below max", inverted.items[0].minKb < inverted.items[0].maxKb);
+        check("custom target in range",
+                inverted.items[0].targetKb() >= inverted.items[0].minKb
+                        && inverted.items[0].targetKb() <= inverted.items[0].maxKb);
+        FormPass.Preset huge = FormPass.customPreset(0, 999999, 413, 531);
+        check("custom max capped", huge.items[0].maxKb == 10240);
 
 
         // ---- Updater (v2.0.9): version compare, release parse, no-redownload ----
@@ -260,6 +303,35 @@ public class LogicTest {
                 UpdateLogic.shouldNotifyProgress(1000, 40, 1100, 46));
         check("notify progress final always",
                 UpdateLogic.shouldNotifyProgress(1000, 99, 1050, 100));
+
+        // Download host pin: github.com + *.githubusercontent.com only
+        check("host pin github release ok", UpdateLogic.isAllowedDownloadUrl(
+                "https://github.com/ZyroPrimeTools/zyro-photo-pdf-tools/"
+                        + "releases/download/v2.0.18/Zyro-Photo-PDF-Tools.apk"));
+        check("host pin objects redirect ok", UpdateLogic.isAllowedDownloadUrl(
+                "https://objects.githubusercontent.com/github-production-release-asset/x.apk"));
+        check("host pin raw ok", UpdateLogic.isAllowedDownloadUrl(
+                "https://raw.githubusercontent.com/ZyroPrimeTools/x/main/update.json"));
+        check("host pin evil subdomain refused", !UpdateLogic.isAllowedDownloadUrl(
+                "https://github.com.evil.example/x.apk"));
+        check("host pin lookalike refused", !UpdateLogic.isAllowedDownloadUrl(
+                "https://evilgithub.com/x.apk"));
+        check("host pin bare githubusercontent refused",
+                !UpdateLogic.isAllowedDownloadUrl(
+                        "https://githubusercontent.com/x.apk"));
+        check("host pin http refused", !UpdateLogic.isAllowedDownloadUrl(
+                "http://github.com/x.apk"));
+        check("host pin api not a download host",
+                !UpdateLogic.isAllowedDownloadUrl(
+                        "https://api.github.com/repos/x/y/releases/latest"));
+        check("host pin api ok for metadata", UpdateLogic.isAllowedUpdateUrl(
+                "https://api.github.com/repos/x/y/releases/latest"));
+        check("host pin null refused", !UpdateLogic.isAllowedDownloadUrl(null));
+        check("release on foreign host not usable",
+                !UpdateLogic.parseUpdateJson("{\"versionCode\":99,"
+                        + "\"versionName\":\"9.9.9\",\"tag\":\"v9.9.9\","
+                        + "\"apkUrl\":\"https://evil.example/x.apk\","
+                        + "\"apkSize\":123}").usable());
 
         System.out.println("Tests: " + passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
