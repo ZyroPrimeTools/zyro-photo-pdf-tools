@@ -634,10 +634,9 @@ public class MainActivity extends Activity {
         screen = "home";
         LinearLayout col = page(null, null, false);
 
-        // Header (Style 1 Futuristic, owner-confirmed): "ZYRO" exact
-        // center in Orbitron with the app blue -> violet -> pink gradient,
-        // "Photo & PDF" exact center below it on the same axis, search
-        // exact below. No logo, no Premium pill here (Premium tab stays).
+        // Header (Style 1 Futuristic, owner-confirmed): complete name
+        // "ZYRO" / "Photo & PDF Tools", each exact center on the same
+        // axis, search exact below. No logo, no Premium pill here.
         LinearLayout head = Ui.column(this);
         head.setGravity(Gravity.CENTER_HORIZONTAL);
         LinearLayout.LayoutParams zyroLp = Ui.wrapWrap();
@@ -647,7 +646,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams subLp = Ui.wrapWrap();
         subLp.gravity = Gravity.CENTER_HORIZONTAL;
         subLp.topMargin = Ui.dp(this, 8);
-        head.addView(styledTitle("Photo & PDF", 29f, 0.02f, false), subLp);
+        head.addView(styledTitle("Photo & PDF Tools", 29f, 0.02f, false), subLp);
         col.addView(head, Ui.matchWrap());
 
         // Search exact below the name: glass pill, filters tools in place.
@@ -2648,7 +2647,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams nameLp = Ui.wrapWrap();
         nameLp.gravity = Gravity.CENTER_HORIZONTAL;
         nameLp.topMargin = Ui.dp(this, 8);
-        identity.addView(styledTitle("Photo & PDF", 27f, 0.02f, false), nameLp);
+        identity.addView(styledTitle("Photo & PDF Tools", 27f, 0.02f, false), nameLp);
         TextView ver = Ui.text(this, "Version " + version, 14, Ui.MUTED, true);
         ver.setGravity(Gravity.CENTER);
         identity.addView(ver, Ui.withTop(Ui.matchWrap(), this, 10));

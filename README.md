@@ -1,4 +1,4 @@
-# Zyro Photo & PDF Tools: v2.0.18
+# Zyro Photo & PDF Tools: v2.0.19
 
 **Other apps shrink photos. Zyro passes forms.**
 
@@ -6,13 +6,24 @@ A premium, fully **offline** Android app (Liquid Glass design, dark + light,
 no green, no login, no server, zero running cost). Every tool is real and
 fully usable in this build: nothing is locked or faked.
 
-- Package: `com.zyro.phototools` · Version: 2.0.18 (versionCode 20)
+- Package: `com.zyro.phototools` · Version: 2.0.19 (versionCode 21)
 - Min Android: 10 (API 29) · Target: Android 14 (API 34)
-- APK: `dist/Zyro-Photo-PDF-Tools-v2.0.18.apk`
+- APK: `dist/Zyro-Photo-PDF-Tools-v2.0.19.apk`
 - Design: Apple Liquid Glass material + Google clean search/labels +
   Meta friendly rounded shapes (share only after a result) + Microsoft
   precise tool grid and command buttons. Mockups: `branding/logo-options-v2/`
   (`four-companies-fusion-v2.png`, `liquid-glass-concept.png`).
+
+## What's new in v2.0.19
+
+- **Complete name in the header.** Home now reads ZYRO on the first line
+  and Photo & PDF Tools on the second line, exact center in the same
+  Orbitron style, auto-shrinking to fit one line, search exact below.
+  The About identity card matches. Nothing else
+  changed; the Settings About card is untouched.
+- Full audit run before release: screens, contrast, chip behaviour,
+  duplicate buttons, updater states, permissions and tests.
+- Same release signing key as v2.0.15 to v2.0.18, installs in place.
 
 ## What's new in v2.0.18
 
