@@ -2,6 +2,9 @@
 
 **Other apps shrink photos. Zyro passes forms.**
 
+![Zyro Photo & PDF Tools poster](branding/zyro-poster.png)
+
+
 A premium, fully **offline** Android app (Liquid Glass design, dark + light,
 no green, no login, no server, zero running cost). Every tool is real and
 fully usable in this build: nothing is locked or faked.
@@ -13,6 +16,10 @@ fully usable in this build: nothing is locked or faked.
   Meta friendly rounded shapes (share only after a result) + Microsoft
   precise tool grid and command buttons. Mockups: `branding/logo-options-v2/`
   (`four-companies-fusion-v2.png`, `liquid-glass-concept.png`).
+
+## Promo video
+
+Watch the short promo: [Zyro Photo & PDF Tools promo video](branding/zyro-promo.mp4) (25 seconds). Wide poster: [branding/zyro-poster-wide.png](branding/zyro-poster-wide.png).
 
 ## What's new in v2.0.19
 
