@@ -17,6 +17,10 @@ public final class UpdateLogic {
     public static final String REPO = "ZyroPrimeTools/zyro-photo-pdf-tools";
     public static final String LATEST_API =
             "https://api.github.com/repos/" + REPO + "/releases/latest";
+    // Primary source: raw file, no GitHub API rate limit (the API 403s
+    // unauthenticated users once the hourly quota is used up).
+    public static final String UPDATE_JSON_URL =
+            "https://raw.githubusercontent.com/" + REPO + "/main/update.json";
 
     public static final class Release {
         public String tag = "";        // v2.1.0
@@ -116,6 +120,34 @@ public final class UpdateLogic {
                 }
                 r.apkSize = last;
             }
+        }
+        return r;
+    }
+
+    /** Parse the repo update.json: {versionCode, versionName, tag, apkUrl, apkSize}. */
+    public static Release parseUpdateJson(String json) {
+        Release r = new Release();
+        if (json == null) return r;
+        r.tag = jsonString(json, "tag");
+        r.versionName = jsonString(json, "versionName");
+        if (r.versionName.isEmpty() && r.tag.startsWith("v")) {
+            r.versionName = r.tag.substring(1);
+        }
+        if (r.tag.isEmpty() && !r.versionName.isEmpty()) {
+            r.tag = "v" + r.versionName;
+        }
+        Matcher code = Pattern.compile("\"versionCode\"\\s*:\\s*(\\d+)").matcher(json);
+        if (code.find()) {
+            try { r.versionCode = Integer.parseInt(code.group(1)); }
+            catch (Exception ignored) { }
+        }
+        r.apkUrl = jsonString(json, "apkUrl");
+        int slash = r.apkUrl.lastIndexOf('/');
+        r.apkName = slash >= 0 ? r.apkUrl.substring(slash + 1) : r.apkUrl;
+        Matcher size = Pattern.compile("\"apkSize\"\\s*:\\s*(\\d+)").matcher(json);
+        if (size.find()) {
+            try { r.apkSize = Long.parseLong(size.group(1)); }
+            catch (Exception ignored) { }
         }
         return r;
     }
