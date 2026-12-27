@@ -232,6 +232,34 @@ public class LogicTest {
                 !UpdateLogic.shouldAutoCheck(1000, 2000, 6 * 3600 * 1000L));
         check("auto check throttle allows",
                 UpdateLogic.shouldAutoCheck(0, 2000, 6 * 3600 * 1000L));
+        check("auto check 15 min allows after interval",
+                UpdateLogic.shouldAutoCheck(1000, 1000 + 15 * 60 * 1000L,
+                        15 * 60 * 1000L));
+        check("auto check 15 min blocks before interval",
+                !UpdateLogic.shouldAutoCheck(1000, 1000 + 14 * 60 * 1000L,
+                        15 * 60 * 1000L));
+
+        // Smooth download progress helpers
+        check("progress percent half",
+                UpdateLogic.progressPercent(50, 100) == 50);
+        check("progress percent caps at 100",
+                UpdateLogic.progressPercent(150, 100) == 100);
+        check("progress percent unknown total",
+                UpdateLogic.progressPercent(50, -1) == -1);
+        check("format bytes KB",
+                UpdateLogic.formatBytes(259735).equals("254 KB"));
+        check("format speed",
+                UpdateLogic.formatSpeed(820 * 1024).equals("820 KB/s"));
+        check("notify progress first always",
+                UpdateLogic.shouldNotifyProgress(0, -1, 0, 0));
+        check("notify progress throttled",
+                !UpdateLogic.shouldNotifyProgress(1000, 40, 1200, 41));
+        check("notify progress after 500ms",
+                UpdateLogic.shouldNotifyProgress(1000, 40, 1600, 41));
+        check("notify progress big jump",
+                UpdateLogic.shouldNotifyProgress(1000, 40, 1100, 46));
+        check("notify progress final always",
+                UpdateLogic.shouldNotifyProgress(1000, 99, 1050, 100));
 
         System.out.println("Tests: " + passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
