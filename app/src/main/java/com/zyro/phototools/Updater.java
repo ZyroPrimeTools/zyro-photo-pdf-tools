@@ -172,22 +172,8 @@ public final class Updater {
         new Thread(() -> {
             try {
                 cb.onStatus("Checking GitHub for updates...");
-                HttpURLConnection conn = open(UpdateLogic.LATEST_API);
-                int code = conn.getResponseCode();
-                if (code == 404) {
-                    prefs(c).edit().putLong(KEY_LAST_CHECK,
-                            System.currentTimeMillis()).apply();
-                    cb.onError("Update server not ready yet. "
-                            + "The GitHub repo has no release so far.");
-                    return;
-                }
-                if (code != 200) {
-                    cb.onError("Update check failed (GitHub replied "
-                            + code + "). Try again later.");
-                    return;
-                }
-                String json = readAll(conn.getInputStream());
-                UpdateLogic.Release rel = UpdateLogic.parseRelease(json);
+                UpdateLogic.Release rel = fetchRelease(cb);
+                if (rel == null) return; // error already reported
                 prefs(c).edit()
                         .putLong(KEY_LAST_CHECK, System.currentTimeMillis())
                         .putInt(KEY_REMOTE_CODE, rel.versionCode)
@@ -220,11 +206,13 @@ public final class Updater {
                 File part = new File(updateDir(c),
                         "update-" + rel.versionCode + ".part");
                 download(rel.apkUrl, part, rel.apkSize, cb);
-                if (rel.apkSize > 0 && part.length() != rel.apkSize) {
+                if (part.length() < 100_000) {
                     part.delete();
                     cb.onError("Download was incomplete. Please try again.");
                     return;
                 }
+                // apkSize from update.json is a hint only; package, version
+                // and signing verification below is the real gate.
                 String problem = verifyApk(c, part, rel.versionCode);
                 if (problem != null) {
                     part.delete();
@@ -254,6 +242,43 @@ public final class Updater {
                         : "Background update check could not reach GitHub.");
             }
         }).start();
+    }
+
+    /**
+     * Raw update.json first (no API rate limit), GitHub Releases API as
+     * fallback. Returns null after reporting a friendly error.
+     */
+    private static UpdateLogic.Release fetchRelease(Callback cb) {
+        try {
+            HttpURLConnection conn = open(UpdateLogic.UPDATE_JSON_URL);
+            if (conn.getResponseCode() == 200) {
+                UpdateLogic.Release rel = UpdateLogic.parseUpdateJson(
+                        readAll(conn.getInputStream()));
+                if (rel.usable()) return rel;
+            }
+        } catch (Exception ignored) { }
+        try {
+            HttpURLConnection conn = open(UpdateLogic.LATEST_API);
+            int code = conn.getResponseCode();
+            if (code == 403 || code == 429) {
+                cb.onError("GitHub is busy right now (rate limit). "
+                        + "Please try again in a little while.");
+                return null;
+            }
+            if (code == 404) {
+                cb.onError("Update server not ready yet. "
+                        + "The GitHub repo has no release so far.");
+                return null;
+            }
+            if (code != 200) {
+                cb.onError("Update check failed. Please try again later.");
+                return null;
+            }
+            return UpdateLogic.parseRelease(readAll(conn.getInputStream()));
+        } catch (Exception e) {
+            cb.onError("No connection to GitHub. Check internet and try again.");
+            return null;
+        }
     }
 
     private static HttpURLConnection open(String url) throws Exception {
