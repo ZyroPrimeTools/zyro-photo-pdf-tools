@@ -1,1 +1,7 @@
-{"comment":"Template only. The app updater reads GitHub Releases latest API, not this file. Release format: tag vX.Y.Z, body line 'versionCode: N', one .apk asset. See README Updates section.","example":{"apkAsset":"Zyro-Photo-PDF-Tools-v2.1.0.apk","tag":"v2.1.0","versionCode":12,"versionName":"2.1.0"},"latestReleaseApi":"https://api.github.com/repos/ZyroPrimeTools/zyro-photo-pdf-tools/releases/latest","repo":"ZyroPrimeTools/zyro-photo-pdf-tools"}
+{
+  "versionCode": 15,
+  "versionName": "2.0.13",
+  "tag": "v2.0.13",
+  "apkUrl": "https://github.com/ZyroPrimeTools/zyro-photo-pdf-tools/releases/download/v2.0.13/Zyro-Photo-PDF-Tools.apk",
+  "apkSize": 259735
+}
