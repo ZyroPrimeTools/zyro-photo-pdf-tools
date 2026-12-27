@@ -60,15 +60,12 @@ public final class ImageUtil {
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
             throw new IOException("This file is not a readable image");
         }
-        int rotation = 0;
+        int orientation = ExifInterface.ORIENTATION_NORMAL;
         try (InputStream in = cr.openInputStream(uri)) {
             if (in != null) {
                 ExifInterface exif = new ExifInterface(in);
-                int o = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION,
+                orientation = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION,
                         ExifInterface.ORIENTATION_NORMAL);
-                if (o == ExifInterface.ORIENTATION_ROTATE_90) rotation = 90;
-                else if (o == ExifInterface.ORIENTATION_ROTATE_180) rotation = 180;
-                else if (o == ExifInterface.ORIENTATION_ROTATE_270) rotation = 270;
             }
         } catch (Exception ignored) { }
 
@@ -80,12 +77,14 @@ public final class ImageUtil {
             bmp = BitmapFactory.decodeStream(in, null, opts);
         }
         if (bmp == null) throw new IOException("This file is not a readable image");
-        if (rotation != 0) {
-            Matrix m = new Matrix();
-            m.postRotate(rotation);
-            Bitmap rotated = Bitmap.createBitmap(bmp, 0, 0, bmp.getWidth(), bmp.getHeight(), m, true);
-            if (rotated != bmp) bmp.recycle();
-            bmp = rotated;
+        Matrix m = orientationMatrix(orientation);
+        if (m != null) {
+            // Rotations AND mirror flips (front-camera selfies, scans):
+            // orientations 2, 4, 5 and 7 flip as well as rotate.
+            Bitmap oriented = Bitmap.createBitmap(bmp, 0, 0,
+                    bmp.getWidth(), bmp.getHeight(), m, true);
+            if (oriented != bmp) bmp.recycle();
+            bmp = oriented;
         }
         // Exact cap (sample size is power-of-two, so this trims the remainder).
         if (Math.max(bmp.getWidth(), bmp.getHeight()) > maxDim) {
@@ -96,12 +95,38 @@ public final class ImageUtil {
         }
         Picked p = new Picked();
         p.bitmap = bmp;
-        boolean swapped = rotation == 90 || rotation == 270;
+        boolean swapped = orientation == ExifInterface.ORIENTATION_ROTATE_90
+                || orientation == ExifInterface.ORIENTATION_ROTATE_270
+                || orientation == ExifInterface.ORIENTATION_TRANSPOSE
+                || orientation == ExifInterface.ORIENTATION_TRANSVERSE;
         p.origW = swapped ? bounds.outHeight : bounds.outWidth;
         p.origH = swapped ? bounds.outWidth : bounds.outHeight;
         p.origBytes = displaySize(c, uri);
         p.name = displayName(c, uri);
         return p;
+    }
+
+    /** EXIF orientation to display transform; null when already upright. */
+    private static Matrix orientationMatrix(int orientation) {
+        Matrix m = new Matrix();
+        switch (orientation) {
+            case ExifInterface.ORIENTATION_FLIP_HORIZONTAL:
+                m.postScale(-1f, 1f); return m;
+            case ExifInterface.ORIENTATION_ROTATE_180:
+                m.postRotate(180f); return m;
+            case ExifInterface.ORIENTATION_FLIP_VERTICAL:
+                m.postScale(1f, -1f); return m;
+            case ExifInterface.ORIENTATION_TRANSPOSE:
+                m.postRotate(90f); m.postScale(-1f, 1f); return m;
+            case ExifInterface.ORIENTATION_ROTATE_90:
+                m.postRotate(90f); return m;
+            case ExifInterface.ORIENTATION_TRANSVERSE:
+                m.postRotate(270f); m.postScale(-1f, 1f); return m;
+            case ExifInterface.ORIENTATION_ROTATE_270:
+                m.postRotate(270f); return m;
+            default:
+                return null;
+        }
     }
 
     public static byte[] compress(Bitmap bmp, Bitmap.CompressFormat fmt, int quality)
@@ -118,6 +143,8 @@ public final class ImageUtil {
 
     /** Centre-crop to the target aspect, then scale to exact w x h. */
     public static Bitmap cropToExact(Bitmap src, int w, int h) {
+        w = Math.max(1, w);
+        h = Math.max(1, h);
         double targetAspect = (double) w / h;
         double srcAspect = (double) src.getWidth() / src.getHeight();
         int cw, ch;
@@ -128,8 +155,10 @@ public final class ImageUtil {
             cw = src.getWidth();
             ch = (int) Math.round(cw / targetAspect);
         }
-        int x = (src.getWidth() - cw) / 2;
-        int y = (src.getHeight() - ch) / 2;
+        cw = Math.max(1, Math.min(src.getWidth(), cw));
+        ch = Math.max(1, Math.min(src.getHeight(), ch));
+        int x = Math.max(0, (src.getWidth() - cw) / 2);
+        int y = Math.max(0, (src.getHeight() - ch) / 2);
         Bitmap cropped = Bitmap.createBitmap(src, x, y, cw, ch);
         Bitmap scaled = Bitmap.createScaledBitmap(cropped, w, h, true);
         if (cropped != src && cropped != scaled) cropped.recycle();
@@ -154,10 +183,15 @@ public final class ImageUtil {
         ContentResolver cr = c.getContentResolver();
         Uri uri = cr.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
         if (uri == null) throw new IOException("Could not create file in Pictures");
-        writeBytes(cr, uri, bytes);
-        ContentValues done = new ContentValues();
-        done.put(MediaStore.Images.Media.IS_PENDING, 0);
-        cr.update(uri, done, null, null);
+        try {
+            writeBytes(cr, uri, bytes);
+            ContentValues done = new ContentValues();
+            done.put(MediaStore.Images.Media.IS_PENDING, 0);
+            cr.update(uri, done, null, null);
+        } catch (Exception e) {
+            deleteQuietly(cr, uri); // never leave an orphan pending row
+            throw e instanceof IOException ? (IOException) e : new IOException(e);
+        }
         Saved s = new Saved();
         s.uri = uri; s.name = name; s.path = "Pictures/ZyroTools/" + name; s.size = bytes.length;
         return s;
@@ -178,10 +212,15 @@ public final class ImageUtil {
         ContentResolver cr = c.getContentResolver();
         Uri uri = cr.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
         if (uri == null) throw new IOException("Could not create file in " + relativePath);
-        writeBytes(cr, uri, bytes);
-        ContentValues done = new ContentValues();
-        done.put(MediaStore.Images.Media.IS_PENDING, 0);
-        cr.update(uri, done, null, null);
+        try {
+            writeBytes(cr, uri, bytes);
+            ContentValues done = new ContentValues();
+            done.put(MediaStore.Images.Media.IS_PENDING, 0);
+            cr.update(uri, done, null, null);
+        } catch (Exception e) {
+            deleteQuietly(cr, uri); // never leave an orphan pending row
+            throw e instanceof IOException ? (IOException) e : new IOException(e);
+        }
         Saved s = new Saved();
         s.uri = uri; s.name = fileName;
         s.path = relativePath + "/" + fileName; s.size = bytes.length;
@@ -203,10 +242,15 @@ public final class ImageUtil {
                 v.put(MediaStore.MediaColumns.IS_PENDING, 1);
                 Uri uri = cr.insert(MediaStore.Files.getContentUri("external"), v);
                 if (uri == null) throw new IOException("insert failed");
-                writeBytes(cr, uri, bytes);
-                ContentValues done = new ContentValues();
-                done.put(MediaStore.MediaColumns.IS_PENDING, 0);
-                cr.update(uri, done, null, null);
+                try {
+                    writeBytes(cr, uri, bytes);
+                    ContentValues done = new ContentValues();
+                    done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                    cr.update(uri, done, null, null);
+                } catch (Exception e) {
+                    deleteQuietly(cr, uri); // no orphan pending row
+                    throw e;
+                }
                 Saved s = new Saved();
                 s.uri = uri; s.name = name; s.path = path + "/" + name; s.size = bytes.length;
                 return s;
@@ -215,6 +259,10 @@ public final class ImageUtil {
             }
         }
         throw last != null ? last : new IOException("Could not save PDF");
+    }
+
+    private static void deleteQuietly(ContentResolver cr, Uri uri) {
+        try { cr.delete(uri, null, null); } catch (Exception ignored) { }
     }
 
     private static void writeBytes(ContentResolver cr, Uri uri, byte[] bytes) throws IOException {
