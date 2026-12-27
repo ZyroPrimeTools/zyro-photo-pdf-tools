@@ -241,17 +241,25 @@ public final class Ui {
         return l;
     }
 
-    /** Small coloured glass icon chip with a glyph (Microsoft grid tiles). */
-    public static TextView iconChip(Context c, String glyph, int color) {
+    /**
+     * Small coloured tile with a premium vector icon (Icons set, v2.0.16).
+     * Same 44dp tile and colours as before; glyph is now a drawn line icon
+     * with contrast picked from the tile colour luminance.
+     */
+    public static android.widget.FrameLayout iconChip(Context c, int icon, int color) {
         double lum = (0.299 * Color.red(color) + 0.587 * Color.green(color)
                 + 0.114 * Color.blue(color)) / 255.0;
         int fg = lum > 0.42 ? Color.parseColor("#14141A") : Color.WHITE;
-        TextView t = text(c, glyph, 17, fg, true);
-        t.setGravity(Gravity.CENTER);
-        t.setBackground(solid(color, 14, c));
+        android.widget.FrameLayout tile = new android.widget.FrameLayout(c);
+        tile.setBackground(solid(color, 14, c));
         int s = dp(c, 44);
-        t.setLayoutParams(new LinearLayout.LayoutParams(s, s));
-        return t;
+        tile.setLayoutParams(new LinearLayout.LayoutParams(s, s));
+        View glyph = Icons.view(c, icon, fg, 27);
+        android.widget.FrameLayout.LayoutParams gp =
+                new android.widget.FrameLayout.LayoutParams(dp(c, 27), dp(c, 27));
+        gp.gravity = Gravity.CENTER;
+        tile.addView(glyph, gp);
+        return tile;
     }
 
     public static LinearLayout column(Context c) {
