@@ -2098,7 +2098,7 @@ public class MainActivity extends Activity {
                 "Form Pass, photo size, passport photo and PDF tools. "
                         + "Version " + Updater.currentVersionName(this) + ".",
                 false);
-        Button aboutBtn = Ui.secondary(this, "About Zyro");
+        Button aboutBtn = Ui.secondary(this, "About");
         aboutBtn.setOnClickListener(v -> showAbout());
         about.addView(aboutBtn, Ui.withTop(Ui.matchWrap(), this, 10));
         Button shareApp = Ui.secondary(this, "Share App");
