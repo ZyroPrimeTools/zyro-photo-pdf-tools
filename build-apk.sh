@@ -47,13 +47,29 @@ cp "$OUT/apk/unsigned.apk" "$OUT/apk/with-dex.apk"
 "$BT/zipalign" -f 4 "$OUT/apk/with-dex.apk" "$OUT/apk/aligned.apk"
 
 echo "== sign =="
-# Local default: signing/debug.keystore (back it up privately, never commit).
-# GitHub Actions: set KEYSTORE_PATH + KEYSTORE_PASSWORD + KEY_ALIAS +
-# KEY_PASSWORD from repo secrets (see README, Updates section).
-KEYSTORE="${KEYSTORE_PATH:-signing/debug.keystore}"
+# Default: signing/release.keystore with passwords from the LOCAL
+# signing/release-credentials.txt (never committed). Env vars always win:
+# KEYSTORE_PATH + KEYSTORE_PASSWORD + KEY_ALIAS + KEY_PASSWORD
+# (GitHub Actions repo secrets use the same names, see README).
+# Falls back to signing/debug.keystore only when no release keystore exists.
+if [ -z "$KEYSTORE_PATH" ] && [ -f signing/release.keystore ]; then
+  KEYSTORE="signing/release.keystore"
+  if [ -f signing/release-credentials.txt ]; then
+    while IFS='=' read -r k v; do
+      case "$k" in
+        KEYSTORE_PASSWORD) [ -z "$KEYSTORE_PASSWORD" ] && KEYSTORE_PASSWORD="$v" ;;
+        KEY_PASSWORD) [ -z "$KEY_PASSWORD" ] && KEY_PASSWORD="$v" ;;
+        KEY_ALIAS) [ -z "$KEY_ALIAS" ] && KEY_ALIAS="$v" ;;
+      esac
+    done < signing/release-credentials.txt
+  fi
+else
+  KEYSTORE="${KEYSTORE_PATH:-signing/debug.keystore}"
+fi
 KS_PASS="${KEYSTORE_PASSWORD:-android}"
 KEY_ALIAS_NAME="${KEY_ALIAS:-zyrophoto}"
-KEY_PASS="${KEY_PASSWORD:-android}"
+KEY_PASS="${KEY_PASSWORD:-$KS_PASS}"
+echo "signing with: $KEYSTORE (alias $KEY_ALIAS_NAME)"
 if [ ! -f "$KEYSTORE" ]; then
   if [ -n "$KEYSTORE_PATH" ]; then
     echo "KEYSTORE_PATH set but file missing: $KEYSTORE" >&2; exit 1
