@@ -219,16 +219,13 @@ public class MainActivity extends Activity {
         nav.setBackground(Ui.glassStrong(this, 24));
         nav.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
         nav.setElevation(Ui.dp(this, 6));
-        String[][] items = {{"home", "\u25A6", "Tools"},
-                            {"history", "\u25F7", "History"},
-                            {"premium", "\u2605", "Premium"},
-                            {"settings", "\u2699", "Settings"}};
-        for (String[] it : items) {
-            Button b = new Button(this);
-            b.setText(it[1] + "\n" + it[2]);
-            b.setAllCaps(false);
-            b.setTextSize(11.5f);
-            b.setLineSpacing(0, 1.05f);
+        String[][] items = {{"home", "Tools"},
+                            {"history", "History"},
+                            {"premium", "Premium"},
+                            {"settings", "Settings"}};
+        int[] tabIcons = {Icons.GRID, Icons.HISTORY, Icons.STAR, Icons.GEAR};
+        for (int i = 0; i < items.length; i++) {
+            String[] it = items[i];
             boolean active = screen.equals(it[0])
                     || (it[0].equals("home") && !screen.equals("history")
                         && !screen.equals("premium")
@@ -238,16 +235,22 @@ public class MainActivity extends Activity {
                     || (it[0].equals("settings")
                         && (screen.equals("privacy")
                             || screen.equals("about")));
-            if (active) {
-                b.setBackground(Ui.secondaryBackground(this, 18));
-                b.setTextColor(Ui.BTN_TEXT);
-                b.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-            } else {
-                b.setBackgroundColor(Color.TRANSPARENT);
-                b.setTextColor(Ui.MUTED);
-            }
-            b.setMinHeight(Ui.dp(this, 44));
-            b.setPadding(0, Ui.dp(this, 3), 0, Ui.dp(this, 3));
+            LinearLayout b = Ui.column(this);
+            b.setGravity(Gravity.CENTER_HORIZONTAL);
+            b.setClickable(true);
+            b.setFocusable(true);
+            int fg = active ? Ui.BTN_TEXT : Ui.MUTED;
+            View tabIcon = Icons.view(this, tabIcons[i], fg, 20);
+            LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(
+                    Ui.dp(this, 20), Ui.dp(this, 20));
+            iconLp.gravity = Gravity.CENTER_HORIZONTAL;
+            b.addView(tabIcon, iconLp);
+            TextView tabLabel = Ui.text(this, it[1], 11.5f, fg, active);
+            tabLabel.setGravity(Gravity.CENTER);
+            b.addView(tabLabel, Ui.withTop(Ui.matchWrap(), this, 2));
+            if (active) b.setBackground(Ui.secondaryBackground(this, 18));
+            b.setMinimumHeight(Ui.dp(this, 44));
+            b.setPadding(0, Ui.dp(this, 5), 0, Ui.dp(this, 5));
             final String target = it[0];
             b.setOnClickListener(v -> {
                 if (target.equals("home")) showHome();
@@ -581,17 +584,27 @@ public class MainActivity extends Activity {
 
         // Search exact below the name: glass pill, filters tools in place.
         EditText search = new EditText(this);
-        search.setHint("⌕  Search tools");
+        search.setHint("Search tools");
         search.setSingleLine(true);
         search.setTextColor(Ui.TEXT);
         search.setHintTextColor(Ui.MUTED);
         search.setTextSize(16);
         search.setBackground(Ui.fieldBackground(this, 28));
-        search.setPadding(Ui.dp(this, 22), Ui.dp(this, 14),
+        search.setPadding(Ui.dp(this, 50), Ui.dp(this, 14),
                 Ui.dp(this, 22), Ui.dp(this, 14));
         search.setInputType(InputType.TYPE_CLASS_TEXT
                 | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        col.addView(search, Ui.withTop(Ui.matchWrap(), this, 16));
+        FrameLayout searchBox = new FrameLayout(this);
+        searchBox.addView(search, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT));
+        View searchIcon = Icons.view(this, Icons.SEARCH, Ui.MUTED, 21);
+        FrameLayout.LayoutParams iconLp = new FrameLayout.LayoutParams(
+                Ui.dp(this, 21), Ui.dp(this, 21));
+        iconLp.gravity = Gravity.CENTER_VERTICAL;
+        iconLp.leftMargin = Ui.dp(this, 18);
+        searchBox.addView(searchIcon, iconLp);
+        col.addView(searchBox, Ui.withTop(Ui.matchWrap(), this, 16));
 
         // Form Pass hero (headline feature)
         LinearLayout hero = Ui.card(this);
@@ -639,13 +652,24 @@ public class MainActivity extends Activity {
     }
 
     private static final String[][] TOOLS = {
-        {"formpass", "✓", "Form Pass", "FPSC · PPSC · IBPS · UPSC ready"},
-        {"reducer", "KB", "Photo Size", "Exact KB for any form"},
-        {"passport", "ID", "Passport Photo", "Print-ready sheet"},
-        {"imgpdf", "▤", "Image to PDF", "A4 · Letter · Fit"},
-        {"pdfimg", "▦", "PDF to Images", "Every page"},
-        {"resize", "⇲", "Resize & Convert", "JPG, PNG, WebP"},
+        {"formpass", "", "Form Pass", "FPSC · PPSC · IBPS · UPSC ready"},
+        {"reducer", "", "Photo Size", "Exact KB for any form"},
+        {"passport", "", "Passport Photo", "Print-ready sheet"},
+        {"imgpdf", "", "Image to PDF", "A4 · Letter · Fit"},
+        {"pdfimg", "", "PDF to Images", "Every page"},
+        {"resize", "", "Resize & Convert", "JPG, PNG, WebP"},
     };
+
+    private int toolIcon(String id) {
+        switch (id) {
+            case "formpass": return Icons.FORM_PASS;
+            case "reducer": return Icons.PHOTO_SIZE;
+            case "passport": return Icons.PASSPORT;
+            case "imgpdf": return Icons.IMAGE_PDF;
+            case "pdfimg": return Icons.PDF_IMAGES;
+            default: return Icons.RESIZE;
+        }
+    }
 
     private void renderToolGrid(LinearLayout box, String query) {
         box.removeAllViews();
@@ -681,7 +705,7 @@ public class MainActivity extends Activity {
             String[] t = TOOLS[5];
             LinearLayout wide = Ui.card(this);
             LinearLayout rowIn = Ui.row(this);
-            rowIn.addView(Ui.iconChip(this, t[1], toolColor(t[0])));
+            rowIn.addView(Ui.iconChip(this, toolIcon(t[0]), toolColor(t[0])));
             LinearLayout texts = Ui.column(this);
             texts.addView(Ui.text(this, t[2], 17, Ui.TEXT, true));
             texts.addView(Ui.text(this, t[3], 13, Ui.MUTED, false),
@@ -721,7 +745,7 @@ public class MainActivity extends Activity {
     private LinearLayout toolCard(String[] t) {
         LinearLayout card = Ui.card(this);
         card.setMinimumHeight(Ui.dp(this, 138));
-        card.addView(Ui.iconChip(this, t[1], toolColor(t[0])));
+        card.addView(Ui.iconChip(this, toolIcon(t[0]), toolColor(t[0])));
         card.addView(Ui.text(this, t[2], 16, Ui.TEXT, true),
                 Ui.withTop(Ui.matchWrap(), this, 12));
         card.addView(Ui.text(this, t[3], 13, Ui.MUTED, false),
@@ -1523,8 +1547,9 @@ public class MainActivity extends Activity {
             LinearLayout card = Ui.card(this);
             LinearLayout headRow = Ui.row(this);
             headRow.addView(Ui.iconChip(this,
-                    spec.key.equals("photo") ? "ID"
-                            : spec.key.equals("signature") ? "✎" : "▤",
+                    spec.key.equals("photo") ? Icons.PORTRAIT
+                            : spec.key.equals("signature") ? Icons.SIGNATURE
+                            : Icons.CNIC,
                     spec.key.equals("photo") ? Ui.ACCENT
                             : spec.key.equals("signature") ? Ui.VIOLET : Ui.ORANGE));
             LinearLayout texts = Ui.column(this);
@@ -2169,20 +2194,31 @@ public class MainActivity extends Activity {
 
     private void settingsRow(LinearLayout card, String title, String sub,
                              boolean divider) {
+        settingsRow(card, 0, 0, title, sub, divider);
+    }
+
+    private void settingsRow(LinearLayout card, int icon, int color,
+                             String title, String sub, boolean divider) {
         if (divider) {
             View line = new View(this);
             line.setBackgroundColor(Ui.DIVIDER);
             card.addView(line, new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 1)));
         }
+        LinearLayout outer = Ui.row(this);
+        outer.setGravity(Gravity.TOP);
+        outer.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
+        if (icon != 0) outer.addView(Ui.iconChip(this, icon, color));
         LinearLayout row = Ui.column(this);
-        row.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
         row.addView(Ui.text(this, title, 15, Ui.TEXT, true));
         if (sub != null) {
             row.addView(Ui.text(this, sub, 13, Ui.MUTED, false),
                     Ui.withTop(Ui.matchWrap(), this, 2));
         }
-        card.addView(row, Ui.matchWrap());
+        LinearLayout.LayoutParams rp = Ui.weight1();
+        if (icon != 0) rp.leftMargin = Ui.dp(this, 14);
+        outer.addView(row, rp);
+        card.addView(outer, Ui.matchWrap());
     }
 
     private void showSettings() {
@@ -2200,12 +2236,12 @@ public class MainActivity extends Activity {
                     getWindow().setNavigationBarColor(Ui.BG);
                     showSettings();
                 }), Ui.matchWrap());
-        settingsRow(appearance, "Theme",
+        settingsRow(appearance, Icons.APPEARANCE, Ui.VIOLET, "Theme",
                 "Follows your phone, or lock Light or Dark.", false);
 
         // Updates: GitHub Releases, background check, download once.
         LinearLayout updates = settingsGroup(col, "Updates");
-        settingsRow(updates, "Current version",
+        settingsRow(updates, Icons.INFO, Ui.ACCENT, "Current version",
                 "Zyro Photo & PDF Tools " + Updater.currentVersionName(this)
                         + " (build " + Updater.currentVersionCode(this) + ")",
                 false);
@@ -2213,7 +2249,7 @@ public class MainActivity extends Activity {
         String lastText = last <= 0 ? "Not checked yet"
                 : new SimpleDateFormat("d MMM, h:mm a", Locale.US)
                         .format(new Date(last));
-        settingsRow(updates, "Last checked", lastText, true);
+        settingsRow(updates, Icons.CLOCK, Ui.CYAN, "Last checked", lastText, true);
         CheckBox auto = check("Check in background automatically",
                 Updater.autoCheck(this));
         auto.setOnCheckedChangeListener((v, checked) -> {
@@ -2238,7 +2274,7 @@ public class MainActivity extends Activity {
         updateActionBtn = Ui.primary(this, "Check for Updates");
         updateActionBtn.setOnClickListener(v -> onUpdateButton());
         updates.addView(updateActionBtn, Ui.withTop(Ui.matchWrap(), this, 12));
-        settingsRow(updates, "How updates work",
+        settingsRow(updates, Icons.UPDATE, Ui.ACCENT, "How updates work",
                 "Checked every 15 minutes in the background. Download "
                         + "progress shows in the notification, even in other "
                         + "apps. A downloaded update is kept on the phone and "
@@ -2254,7 +2290,7 @@ public class MainActivity extends Activity {
         policy.setOnClickListener(v -> showPrivacy());
         privacy.addView(policy, Ui.matchWrap());
         int historyCount = HistoryStore.load(this).size();
-        settingsRow(privacy, "Saved files",
+        settingsRow(privacy, Icons.FOLDER, Ui.ORANGE, "Saved files",
                 "Pictures/ZyroTools and Documents/ZyroTools on this phone. "
                         + historyCount + " file(s) in History.", true);
         Button clear = Ui.secondary(this, "Clear History List");
@@ -2273,7 +2309,7 @@ public class MainActivity extends Activity {
 
         // About + share + developer
         LinearLayout about = settingsGroup(col, "About");
-        settingsRow(about, "Zyro Photo & PDF Tools",
+        settingsRow(about, Icons.FORM_PASS, Ui.PINK, "Zyro Photo & PDF Tools",
                 "Form Pass, photo size, passport photo and PDF tools. "
                         + "Version " + Updater.currentVersionName(this) + ".",
                 false);
@@ -2397,7 +2433,7 @@ public class MainActivity extends Activity {
 
     // ---------- About (premium, every real feature) ----------
 
-    private void aboutFeature(LinearLayout card, String glyph, int color,
+    private void aboutFeature(LinearLayout card, int glyph, int color,
                               String title, String detail, boolean divider) {
         if (divider) {
             View line = new View(this);
@@ -2465,70 +2501,70 @@ public class MainActivity extends Activity {
 
         // Form Pass: the headline feature, in full.
         LinearLayout formPass = settingsGroup(col, "Form Pass");
-        aboutFeature(formPass, "✓", Ui.PINK, "Form presets",
+        aboutFeature(formPass, Icons.FORM_PASS, Ui.PINK, "Form presets",
                 "FPSC, PPSC, NTS, online Passport, IBPS and SBI, SSC, UPSC "
                         + "and Custom. Pick the form and the size, dimensions "
                         + "and format are set for you.", false);
-        aboutFeature(formPass, "◎", Ui.VIOLET, "Exact size, checked first",
+        aboutFeature(formPass, Icons.TARGET, Ui.VIOLET, "Exact size, checked first",
                 "Targets the safe middle of the KB range, because a file "
                         + "that is too small can also be rejected.", true);
-        aboutFeature(formPass, "✓", Ui.ACCENT, "Checker report",
+        aboutFeature(formPass, Icons.CHECK, Ui.ACCENT, "Checker report",
                 "Size, dimensions and format checked before you upload, "
                         + "with a clear PASS or FAIL for every item.", true);
-        aboutFeature(formPass, "▦", Ui.ORANGE, "Complete Form Pack",
+        aboutFeature(formPass, Icons.PACK, Ui.ORANGE, "Complete Form Pack",
                 "Photo, signature and CNIC front, each made to its own "
                         + "rule and saved together in one folder, ready to "
                         + "share.", true);
 
         // Photo and PDF tools.
         LinearLayout tools = settingsGroup(col, "Photo and PDF tools");
-        aboutFeature(tools, "KB", Ui.ACCENT, "Photo Size Reducer",
+        aboutFeature(tools, Icons.PHOTO_SIZE, Ui.ACCENT, "Photo Size Reducer",
                 "20, 50, 100 and 200 KB presets plus your own custom size, "
                         + "with quality kept as high as the target allows.",
                 false);
-        aboutFeature(tools, "ID", Ui.VIOLET, "Passport Photo",
+        aboutFeature(tools, Icons.PASSPORT, Ui.VIOLET, "Passport Photo",
                 "Drag, pinch and zoom crop. Saves a 413 x 531 photo plus a "
                         + "print ready 4 x 6 sheet of 8.", true);
-        aboutFeature(tools, "⇲", Ui.CYAN, "Resize and Convert",
+        aboutFeature(tools, Icons.RESIZE, Ui.CYAN, "Resize and Convert",
                 "Change dimensions and convert between JPG, PNG and WebP.",
                 true);
-        aboutFeature(tools, "▤", Ui.PINK, "Image to PDF",
+        aboutFeature(tools, Icons.IMAGE_PDF, Ui.PINK, "Image to PDF",
                 "Turn images into a clean PDF in A4, Letter or Fit size, "
                         + "with an optional margin.", true);
-        aboutFeature(tools, "▦", Ui.ORANGE, "PDF to Images",
+        aboutFeature(tools, Icons.PDF_IMAGES, Ui.ORANGE, "PDF to Images",
                 "Every PDF page saved as a clear image at 150 or 200 dpi.",
                 true);
-        aboutFeature(tools, "◷", Ui.VIOLET, "History",
+        aboutFeature(tools, Icons.HISTORY, Ui.VIOLET, "History",
                 "Everything you create, ready to open, share or delete.",
                 true);
-        aboutFeature(tools, "⌕", Ui.CYAN, "Search tools",
+        aboutFeature(tools, Icons.SEARCH, Ui.CYAN, "Search tools",
                 "Type on the home screen and the right tool appears at once.",
                 true);
 
         // App experience.
         LinearLayout app = settingsGroup(col, "App experience");
-        aboutFeature(app, "◐", Ui.VIOLET, "Appearance",
+        aboutFeature(app, Icons.APPEARANCE, Ui.VIOLET, "Appearance",
                 "System, Light or Dark, in a premium Liquid Glass design. "
                         + "Your choice is remembered.", false);
-        aboutFeature(app, "↻", Ui.ACCENT, "In-app updates",
+        aboutFeature(app, Icons.UPDATE, Ui.ACCENT, "In-app updates",
                 "New versions arrive from GitHub with a background check. "
                         + "A downloaded update is kept and never downloads "
                         + "again.", true);
-        aboutFeature(app, "★", Ui.AMBER, "Premium",
+        aboutFeature(app, Icons.STAR, Ui.AMBER, "Premium",
                 "Honest status: ads and premium payment are not active "
                         + "yet. Every tool is fully usable, nothing is locked.",
                 true);
 
         // Privacy.
         LinearLayout privacy = settingsGroup(col, "Privacy");
-        aboutFeature(privacy, "⬣", Ui.PINK, "Your files never leave this phone",
+        aboutFeature(privacy, Icons.SHIELD, Ui.PINK, "Your files never leave this phone",
                 "Photos, signatures, CNIC images and PDFs are processed "
                         + "only on your device. Nothing is uploaded, ever.",
                 false);
-        aboutFeature(privacy, "✓", Ui.VIOLET, "No account, no watermark",
+        aboutFeature(privacy, Icons.CHECK, Ui.VIOLET, "No account, no watermark",
                 "No sign-up, no login, no tracking and no watermark on "
                         + "anything you create.", true);
-        aboutFeature(privacy, "◎", Ui.CYAN, "Tools work offline",
+        aboutFeature(privacy, Icons.OFFLINE, Ui.CYAN, "Tools work offline",
                 "Internet is used only to check for app updates from "
                         + "GitHub. Every tool works with no connection.", true);
 
