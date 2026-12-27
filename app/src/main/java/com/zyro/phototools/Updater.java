@@ -195,19 +195,23 @@ public final class Updater {
      * report up to date, reuse the already-downloaded file (no download),
      * or download once with progress, verify, remember, and offer install.
      */
-    public static void checkAndPrepare(Context ctx, boolean manual,
-                                       Callback cb) {
+    /** Returns false when a check/download is already running (the caller,
+     *  e.g. the background job, must then finish immediately). */
+    public static boolean checkAndPrepare(Context ctx, boolean manual,
+                                          Callback cb) {
         Context c = ctx.getApplicationContext();
         if (!RUNNING.compareAndSet(false, true)) {
             cb.onStatus(state == State.DOWNLOADING
                     ? "Update is already downloading... " + statePercent + "%"
                     : "Update check is already running...");
-            return;
+            return false;
         }
         new Thread(() -> {
             boolean downloadStarted = false;
             String dlVersion = "";
+            File partFile = null;
             try {
+                cleanupStaleUpdates(c);
                 setState(State.CHECKING, -1, null, "Checking for updates...");
                 cb.onStatus("Checking GitHub for updates...");
                 UpdateLogic.Release rel = fetchRelease(cb);
@@ -256,6 +260,7 @@ public final class Updater {
                 File target = updateFile(c, rel.versionCode);
                 File part = new File(updateDir(c),
                         "update-" + rel.versionCode + ".part");
+                partFile = part;
                 download(c, rel.versionName, rel.apkUrl, part, rel.apkSize, cb);
                 if (part.length() < 100_000) {
                     part.delete();
@@ -293,6 +298,7 @@ public final class Updater {
                 notifyUpdateReady(c, rel.versionName);
                 cb.onReadyToInstall(target, rel.versionName);
             } catch (Exception e) {
+                if (partFile != null) partFile.delete(); // no .part leftovers
                 cb.onProgress(-1);
                 String msg = manual
                         ? "No connection to GitHub. Check internet and try again."
@@ -306,9 +312,53 @@ public final class Updater {
                 }
                 cb.onError(msg);
             } finally {
+                // Last-checked time is saved on failure too, so a failing
+                // background check backs off instead of retrying hot.
+                prefs(c).edit()
+                        .putLong(KEY_LAST_CHECK, System.currentTimeMillis())
+                        .apply();
                 RUNNING.set(false);
             }
         }).start();
+        return true;
+    }
+
+    /**
+     * Delete leftovers that can never be used again: partial downloads,
+     * and a downloaded update that is no longer newer than the installed
+     * app (the normal case right after installing it), with its prefs.
+     * Safe to call when no download is running.
+     */
+    public static void cleanupStaleUpdates(Context ctx) {
+        Context c = ctx.getApplicationContext();
+        try {
+            int current = currentVersionCode(c);
+            int downloaded = prefs(c).getInt(KEY_DL_CODE, -1);
+            if (downloaded >= 0 && downloaded <= current) {
+                updateFile(c, downloaded).delete();
+                prefs(c).edit()
+                        .remove(KEY_DL_CODE)
+                        .remove(KEY_DL_SHA)
+                        .remove(KEY_DL_NAME)
+                        .apply();
+            }
+            File[] files = updateDir(c).listFiles();
+            if (files != null) {
+                for (File f : files) {
+                    String n = f.getName();
+                    if (n.endsWith(".part")) {
+                        f.delete();
+                    } else if (n.startsWith("update-")
+                            && n.endsWith(".apk")) {
+                        try {
+                            int code = Integer.parseInt(n.substring(7,
+                                    n.length() - 4));
+                            if (code <= current) f.delete();
+                        } catch (Exception ignored) { }
+                    }
+                }
+            }
+        } catch (Exception ignored) { }
     }
 
     /**
@@ -316,16 +366,21 @@ public final class Updater {
      * fallback. Returns null after reporting a friendly error.
      */
     private static UpdateLogic.Release fetchRelease(Callback cb) {
+        HttpURLConnection conn = null;
         try {
-            HttpURLConnection conn = open(UpdateLogic.UPDATE_JSON_URL);
+            conn = open(UpdateLogic.UPDATE_JSON_URL);
             if (conn.getResponseCode() == 200) {
                 UpdateLogic.Release rel = UpdateLogic.parseUpdateJson(
                         readAll(conn.getInputStream()));
                 if (rel.usable()) return rel;
             }
-        } catch (Exception ignored) { }
+        } catch (Exception ignored) {
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+        conn = null;
         try {
-            HttpURLConnection conn = open(UpdateLogic.LATEST_API);
+            conn = open(UpdateLogic.LATEST_API);
             int code = conn.getResponseCode();
             if (code == 403 || code == 429) {
                 setState(State.FAILED, -1, null, "GitHub is busy right now.");
@@ -346,10 +401,15 @@ public final class Updater {
         } catch (Exception e) {
             cb.onError("No connection to GitHub. Check internet and try again.");
             return null;
+        } finally {
+            if (conn != null) conn.disconnect();
         }
     }
 
     private static HttpURLConnection open(String url) throws Exception {
+        if (!UpdateLogic.isAllowedUpdateUrl(url)) {
+            throw new java.io.IOException("Blocked update host");
+        }
         HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
         conn.setConnectTimeout(15000);
         conn.setReadTimeout(30000);
@@ -359,27 +419,77 @@ public final class Updater {
         return conn;
     }
 
+    /**
+     * Open the APK download following redirects MANUALLY, re-checking the
+     * host pin on every hop (github.com redirects to
+     * objects.githubusercontent.com; anything else is refused).
+     */
+    private static HttpURLConnection openDownload(String url) throws Exception {
+        String current = url;
+        for (int hop = 0; hop < 6; hop++) {
+            if (!UpdateLogic.isAllowedDownloadUrl(current)) {
+                throw new java.io.IOException("Blocked download host");
+            }
+            HttpURLConnection conn =
+                    (HttpURLConnection) new URL(current).openConnection();
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(30000);
+            conn.setRequestProperty("User-Agent", "ZyroPhotoPDFTools-Updater");
+            conn.setInstanceFollowRedirects(false);
+            int code = conn.getResponseCode();
+            if (code == 301 || code == 302 || code == 303
+                    || code == 307 || code == 308) {
+                String loc = conn.getHeaderField("Location");
+                conn.disconnect();
+                if (loc == null || loc.isEmpty()) {
+                    throw new java.io.IOException("Redirect without location");
+                }
+                current = new URL(new URL(current), loc).toString();
+                continue;
+            }
+            return conn;
+        }
+        throw new java.io.IOException("Too many redirects");
+    }
+
+    /** Read a metadata body with a hard 1 MB cap (update.json and the
+     *  release JSON are a few KB; anything bigger is not ours). */
     private static String readAll(InputStream in) throws Exception {
         StringBuilder sb = new StringBuilder();
         try (BufferedReader r = new BufferedReader(
                 new InputStreamReader(in, StandardCharsets.UTF_8))) {
             char[] buf = new char[8192];
             int n;
-            while ((n = r.read(buf)) > 0) sb.append(buf, 0, n);
+            while ((n = r.read(buf)) > 0) {
+                if (sb.length() + n > 1024 * 1024) {
+                    throw new java.io.IOException("Update data too large");
+                }
+                sb.append(buf, 0, n);
+            }
         }
         return sb.toString();
     }
 
+    // Hard ceiling for an update APK (the app is well under 1 MB today);
+    // a stream past the cap aborts instead of filling the phone.
+    private static final long MAX_DOWNLOAD_BYTES = 100L * 1024 * 1024;
+
     private static void download(Context c, String version, String url,
                                  File part, long expected,
                                  Callback cb) throws Exception {
-        HttpURLConnection conn = open(url);
+        HttpURLConnection conn = openDownload(url);
+        try {
         if (conn.getResponseCode() != 200) {
             throw new java.io.IOException("HTTP " + conn.getResponseCode());
         }
         long total = expected > 0 ? expected : conn.getContentLengthLong();
+        long cap = expected > 0
+                ? Math.min(MAX_DOWNLOAD_BYTES,
+                        Math.max(expected * 2, expected + 5L * 1024 * 1024))
+                : MAX_DOWNLOAD_BYTES;
         long done = 0;
         int lastPct = -1;
+        int lastNotifiedPct = -1;
         long lastNotifyMs = 0;
         long lastUiMs = 0;
         long startMs = System.currentTimeMillis();
@@ -389,8 +499,11 @@ public final class Updater {
             byte[] buf = new byte[64 * 1024];
             int n;
             while ((n = in.read(buf)) > 0) {
-                out.write(buf, 0, n);
                 done += n;
+                if (done > cap) {
+                    throw new java.io.IOException("Update download too large");
+                }
+                out.write(buf, 0, n);
                 long now = System.currentTimeMillis();
                 long elapsed = Math.max(1, now - startMs);
                 long avg = done * 1000 / elapsed;
@@ -403,9 +516,12 @@ public final class Updater {
                     cb.onProgress(pct);
                     cb.onDownloadProgress(pct, done, total, speed);
                 }
+                // Throttle against the last NOTIFIED percent, not the
+                // last seen percent, so jump detection stays honest.
                 if (UpdateLogic.shouldNotifyProgress(
-                        lastNotifyMs, lastPct, now, pct)) {
+                        lastNotifyMs, lastNotifiedPct, now, pct)) {
                     lastNotifyMs = now;
+                    lastNotifiedPct = pct;
                     notifyDownloading(c, version, pct, done, total, speed);
                 }
                 if (pct >= 0) lastPct = pct;
@@ -413,6 +529,9 @@ public final class Updater {
         }
         cb.onProgress(100);
         cb.onDownloadProgress(100, done, total > 0 ? total : done, speed);
+        } finally {
+            conn.disconnect();
+        }
     }
 
     /** True when Android will let this app start an install. */
@@ -497,6 +616,9 @@ public final class Updater {
                             .setContentIntent(openAppIntent(c, 7, null))
                             .setOngoing(true)
                             .setOnlyAlertOnce(true)
+                            // A stalled progress notification clears itself
+                            // instead of sitting on the phone forever.
+                            .setTimeoutAfter(30L * 60 * 1000)
                             .setAutoCancel(false);
             if (pct < 0) b.setProgress(0, 0, true);
             else b.setProgress(100, pct, false);
@@ -572,21 +694,40 @@ public final class Updater {
         } catch (Exception ignored) { }
     }
 
-    /** App-start check, throttled so it never spams GitHub. */
-    public static void maybeAutoCheck(Context c, Callback cb) {
-        if (!autoCheck(c)) return;
-        long last = prefs(c).getLong(KEY_LAST_CHECK, 0);
-        if (!UpdateLogic.shouldAutoCheck(last, System.currentTimeMillis(),
-                AUTO_INTERVAL_MS)) {
-            // Still surface an already-downloaded update instantly.
+    /**
+     * App-start check, throttled so it never spams GitHub. All file
+     * validation (hashing the downloaded APK) runs OFF the UI thread.
+     * Also cleans stale leftovers and cancels a stale update
+     * notification when no newer downloaded update is waiting.
+     */
+    public static void maybeAutoCheck(Context ctx, Callback cb) {
+        Context c = ctx.getApplicationContext();
+        new Thread(() -> {
+            cleanupStaleUpdates(c);
             int downloaded = prefs(c).getInt(KEY_DL_CODE, -1);
-            if (downloaded > currentVersionCode(c)
-                    && downloadedFileValid(c, downloaded)) {
-                cb.onReadyToInstall(updateFile(c, downloaded),
-                        prefs(c).getString(KEY_DL_NAME, ""));
+            boolean ready = downloaded > currentVersionCode(c)
+                    && downloadedFileValid(c, downloaded);
+            if (!ready && state == State.IDLE && !RUNNING.get()) {
+                cancelNotification(c); // stale "ready/progress" left over
             }
-            return;
-        }
-        checkAndPrepare(c, false, cb);
+            if (!autoCheck(c)) {
+                if (ready) {
+                    cb.onReadyToInstall(updateFile(c, downloaded),
+                            prefs(c).getString(KEY_DL_NAME, ""));
+                }
+                return;
+            }
+            long last = prefs(c).getLong(KEY_LAST_CHECK, 0);
+            if (!UpdateLogic.shouldAutoCheck(last, System.currentTimeMillis(),
+                    AUTO_INTERVAL_MS)) {
+                // Still surface an already-downloaded update instantly.
+                if (ready) {
+                    cb.onReadyToInstall(updateFile(c, downloaded),
+                            prefs(c).getString(KEY_DL_NAME, ""));
+                }
+                return;
+            }
+            checkAndPrepare(c, false, cb);
+        }).start();
     }
 }
