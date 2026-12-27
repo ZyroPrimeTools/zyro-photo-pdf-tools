@@ -17,9 +17,10 @@ package com.zyro.phototools;
  * 4. Ad units -> Add ad unit -> Banner   -> copy its ID (.../ZZZZZZZZZZ).
  *    Ad units -> Add ad unit -> Rewarded -> copy its ID (.../WWWWWWWWWW).
  * 5. Paste the three real IDs into REAL_* below and set USE_TEST_ADS=false.
- * 6. Add the Google Mobile Ads SDK (play-services-ads) to the build,
- *    INTERNET + ACCESS_NETWORK_STATE permissions, and the manifest
- *    meta-data com.google.android.gms.ads.APPLICATION_ID = your App ID.
+ * 6. Add the Google Mobile Ads SDK (play-services-ads) to the build and
+ *    the manifest meta-data com.google.android.gms.ads.APPLICATION_ID =
+ *    your App ID. (INTERNET + ACCESS_NETWORK_STATE are already declared,
+ *    for GitHub app updates only.)
  *    (The current build has no Gradle, so the SDK is integrated at that
  *    point; AdsManager is the only file that changes.)
  * 7. Host PRIVACY.md at a public URL; add it in AdMob and the store listing.
