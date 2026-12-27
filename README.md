@@ -1,4 +1,4 @@
-# Zyro Photo & PDF Tools: v2.0.12
+# Zyro Photo & PDF Tools: v2.0.13
 
 **Other apps shrink photos. Zyro passes forms.**
 
@@ -6,13 +6,20 @@ A premium, fully **offline** Android app (Liquid Glass design, dark + light,
 no green, no login, no server, zero running cost). Every tool is real and
 fully usable in this build: nothing is locked or faked.
 
-- Package: `com.zyro.phototools` · Version: 2.0.12 (versionCode 14)
+- Package: `com.zyro.phototools` · Version: 2.0.13 (versionCode 15)
 - Min Android: 10 (API 29) · Target: Android 14 (API 34)
-- APK: `dist/Zyro-Photo-PDF-Tools-v2.0.12.apk`
+- APK: `dist/Zyro-Photo-PDF-Tools-v2.0.13.apk`
 - Design: Apple Liquid Glass material + Google clean search/labels +
   Meta friendly rounded shapes (share only after a result) + Microsoft
   precise tool grid and command buttons. Mockups: `branding/logo-options-v2/`
   (`four-companies-fusion-v2.png`, `liquid-glass-concept.png`).
+
+## What's new in v2.0.13
+
+- Updater no longer depends on the GitHub API rate limit (the 403 some
+  phones saw): it reads the repo `update.json` raw file first, with the
+  GitHub Releases API only as fallback, and shows a plain retry message
+  if GitHub is busy.
 
 ## What's new in v2.0.12
 
@@ -56,9 +63,13 @@ fully usable in this build: nothing is locked or faked.
 
 ## Updates (GitHub Releases)
 
-The app checks
-`https://api.github.com/repos/ZyroPrimeTools/zyro-photo-pdf-tools/releases/latest`
+The app checks the raw `update.json` on main first
+(`https://raw.githubusercontent.com/ZyroPrimeTools/zyro-photo-pdf-tools/main/update.json`,
+no API rate limit), with the GitHub Releases latest API as fallback
 (Settings -> Updates, plus background checks when enabled there).
+`update.json` fields: `versionCode`, `versionName`, `tag`, `apkUrl`,
+`apkSize` (size is a hint only; package, version and signing checks
+decide).
 Release format the updater expects:
 
 - Tag: `vX.Y.Z` (for example `v2.1.0`)
@@ -75,7 +86,8 @@ Install button appears directly. Older update files are deleted.
 ### Publish a new version from GitHub
 
 1. Bump `android:versionCode` and `android:versionName` in
-   `app/src/main/AndroidManifest.xml`, commit and push.
+   `app/src/main/AndroidManifest.xml`, update `update.json` to the new
+   versionCode/versionName/tag/apkUrl, commit and push.
 2. Tag and push: `git tag v2.1.0 && git push origin v2.1.0`
 3. `.github/workflows/build-release.yml` runs the unit tests, builds
    and signs the APK, and publishes the GitHub Release with the
