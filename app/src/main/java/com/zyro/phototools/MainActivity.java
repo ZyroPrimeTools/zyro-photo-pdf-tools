@@ -119,7 +119,8 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (!screen.equals("home")) showHome();
+        if (screen.equals("about") || screen.equals("privacy")) showSettings();
+        else if (!screen.equals("home")) showHome();
         else super.onBackPressed();
     }
 
@@ -182,8 +183,11 @@ public class MainActivity extends Activity {
                     || (it[0].equals("home") && !screen.equals("history")
                         && !screen.equals("premium")
                         && !screen.equals("settings")
-                        && !screen.equals("privacy"))
-                    || (it[0].equals("settings") && screen.equals("privacy"));
+                        && !screen.equals("privacy")
+                        && !screen.equals("about"))
+                    || (it[0].equals("settings")
+                        && (screen.equals("privacy")
+                            || screen.equals("about")));
             if (active) {
                 b.setBackground(Ui.secondaryBackground(this, 18));
                 b.setTextColor(Ui.BTN_TEXT);
@@ -2094,6 +2098,9 @@ public class MainActivity extends Activity {
                 "Form Pass, photo size, passport photo and PDF tools. "
                         + "Version " + Updater.currentVersionName(this) + ".",
                 false);
+        Button aboutBtn = Ui.secondary(this, "About Zyro");
+        aboutBtn.setOnClickListener(v -> showAbout());
+        about.addView(aboutBtn, Ui.withTop(Ui.matchWrap(), this, 10));
         Button shareApp = Ui.secondary(this, "Share App");
         shareApp.setOnClickListener(v -> {
             try {
@@ -2199,6 +2206,177 @@ public class MainActivity extends Activity {
         devLp.gravity = Gravity.CENTER_HORIZONTAL;
         dev.addView(styledTitle("Developer : Z.A.K", 19f, 0.08f, true), devLp);
         col.addView(dev, Ui.withTop(Ui.matchWrap(), this, 16));
+
+        Button back = Ui.secondary(this, "Back to Settings");
+        back.setOnClickListener(v -> showSettings());
+        col.addView(back, Ui.withTop(Ui.matchWrap(), this, 14));
+    }
+
+    // ---------- About (premium, every real feature) ----------
+
+    private void aboutFeature(LinearLayout card, String glyph, int color,
+                              String title, String detail, boolean divider) {
+        if (divider) {
+            View line = new View(this);
+            line.setBackgroundColor(Ui.DIVIDER);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 1));
+            lp.topMargin = Ui.dp(this, 12);
+            lp.bottomMargin = Ui.dp(this, 12);
+            card.addView(line, lp);
+        }
+        LinearLayout row = Ui.row(this);
+        row.setGravity(Gravity.TOP);
+        row.addView(Ui.iconChip(this, glyph, color));
+        LinearLayout texts = Ui.column(this);
+        texts.addView(Ui.text(this, title, 16, Ui.TEXT, true));
+        texts.addView(Ui.text(this, detail, 13, Ui.MUTED, false),
+                Ui.withTop(Ui.matchWrap(), this, 3));
+        LinearLayout.LayoutParams tp = Ui.weight1();
+        tp.leftMargin = Ui.dp(this, 14);
+        row.addView(texts, tp);
+        card.addView(row, Ui.matchWrap());
+    }
+
+    private void showAbout() {
+        screen = "about";
+        String version = Updater.currentVersionName(this);
+        LinearLayout col = page("About",
+                "Everything inside Zyro, in one place.", false);
+
+        // Identity card: liquid logo, ZYRO exact center, version, tagline.
+        LinearLayout identity = Ui.card(this);
+        identity.setGravity(Gravity.CENTER_HORIZONTAL);
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.mipmap.ic_launcher);
+        logo.setContentDescription("Zyro logo");
+        int logoSize = Ui.dp(this, 88);
+        LinearLayout.LayoutParams logoLp =
+                new LinearLayout.LayoutParams(logoSize, logoSize);
+        logoLp.gravity = Gravity.CENTER_HORIZONTAL;
+        identity.addView(logo, logoLp);
+        LinearLayout.LayoutParams zyroLp = Ui.wrapWrap();
+        zyroLp.gravity = Gravity.CENTER_HORIZONTAL;
+        zyroLp.topMargin = Ui.dp(this, 14);
+        identity.addView(styledTitle("ZYRO", 36f, 0.12f, true), zyroLp);
+        LinearLayout.LayoutParams nameLp = Ui.wrapWrap();
+        nameLp.gravity = Gravity.CENTER_HORIZONTAL;
+        nameLp.topMargin = Ui.dp(this, 8);
+        identity.addView(styledTitle("Photo & PDF", 27f, 0.02f, false), nameLp);
+        TextView ver = Ui.text(this, "Version " + version, 14, Ui.MUTED, true);
+        ver.setGravity(Gravity.CENTER);
+        identity.addView(ver, Ui.withTop(Ui.matchWrap(), this, 10));
+        TextView tagline = Ui.text(this,
+                "Other apps shrink photos. Zyro passes forms.",
+                15, Ui.TEXT, true);
+        tagline.setGravity(Gravity.CENTER);
+        identity.addView(tagline, Ui.withTop(Ui.matchWrap(), this, 8));
+        TextView intro = Ui.text(this,
+                "Exact form photo size with a checker report, passport "
+                        + "photo and PDF tools. Fully offline, no account, "
+                        + "no watermark.",
+                14, Ui.MUTED, false);
+        intro.setGravity(Gravity.CENTER);
+        identity.addView(intro, Ui.withTop(Ui.matchWrap(), this, 8));
+        col.addView(identity, Ui.matchWrap());
+
+        // Developer card.
+        LinearLayout dev = Ui.card(this);
+        dev.setGravity(Gravity.CENTER_HORIZONTAL);
+        LinearLayout.LayoutParams devLp = Ui.wrapWrap();
+        devLp.gravity = Gravity.CENTER_HORIZONTAL;
+        dev.addView(styledTitle("Developer : Z.A.K", 22f, 0.08f, true), devLp);
+        TextView devSub = Ui.text(this,
+                "Designed and built with care for form applicants everywhere.",
+                13, Ui.MUTED, false);
+        devSub.setGravity(Gravity.CENTER);
+        dev.addView(devSub, Ui.withTop(Ui.matchWrap(), this, 8));
+        col.addView(dev, Ui.withTop(Ui.matchWrap(), this, 14));
+
+        // Form Pass: the headline feature, in full.
+        LinearLayout formPass = settingsGroup(col, "Form Pass");
+        aboutFeature(formPass, "✓", Ui.PINK, "Form presets",
+                "FPSC, PPSC, NTS, online Passport, IBPS and SBI, SSC, UPSC "
+                        + "and Custom. Pick the form and the size, dimensions "
+                        + "and format are set for you.", false);
+        aboutFeature(formPass, "◎", Ui.VIOLET, "Exact size, checked first",
+                "Targets the safe middle of the KB range, because a file "
+                        + "that is too small can also be rejected.", true);
+        aboutFeature(formPass, "✓", Ui.ACCENT, "Checker report",
+                "Size, dimensions and format checked before you upload, "
+                        + "with a clear PASS or FAIL for every item.", true);
+        aboutFeature(formPass, "▦", Ui.ORANGE, "Complete Form Pack",
+                "Photo, signature and CNIC front, each made to its own "
+                        + "rule and saved together in one folder, ready to "
+                        + "share.", true);
+
+        // Photo and PDF tools.
+        LinearLayout tools = settingsGroup(col, "Photo and PDF tools");
+        aboutFeature(tools, "KB", Ui.ACCENT, "Photo Size Reducer",
+                "20, 50, 100 and 200 KB presets plus your own custom size, "
+                        + "with quality kept as high as the target allows.",
+                false);
+        aboutFeature(tools, "ID", Ui.VIOLET, "Passport Photo",
+                "Drag, pinch and zoom crop. Saves a 413 x 531 photo plus a "
+                        + "print ready 4 x 6 sheet of 8.", true);
+        aboutFeature(tools, "⇲", Ui.CYAN, "Resize and Convert",
+                "Change dimensions and convert between JPG, PNG and WebP.",
+                true);
+        aboutFeature(tools, "▤", Ui.PINK, "Image to PDF",
+                "Turn images into a clean PDF in A4, Letter or Fit size, "
+                        + "with an optional margin.", true);
+        aboutFeature(tools, "▦", Ui.ORANGE, "PDF to Images",
+                "Every PDF page saved as a clear image at 150 or 200 dpi.",
+                true);
+        aboutFeature(tools, "◷", Ui.VIOLET, "History",
+                "Everything you create, ready to open, share or delete.",
+                true);
+        aboutFeature(tools, "⌕", Ui.CYAN, "Search tools",
+                "Type on the home screen and the right tool appears at once.",
+                true);
+
+        // App experience.
+        LinearLayout app = settingsGroup(col, "App experience");
+        aboutFeature(app, "◐", Ui.VIOLET, "Appearance",
+                "System, Light or Dark, in a premium Liquid Glass design. "
+                        + "Your choice is remembered.", false);
+        aboutFeature(app, "↻", Ui.ACCENT, "In-app updates",
+                "New versions arrive from GitHub with a background check. "
+                        + "A downloaded update is kept and never downloads "
+                        + "again.", true);
+        aboutFeature(app, "★", Ui.AMBER, "Premium",
+                "Honest status: ads and premium payment are not active "
+                        + "yet. Every tool is fully usable, nothing is locked.",
+                true);
+
+        // Privacy.
+        LinearLayout privacy = settingsGroup(col, "Privacy");
+        aboutFeature(privacy, "⬣", Ui.PINK, "Your files never leave this phone",
+                "Photos, signatures, CNIC images and PDFs are processed "
+                        + "only on your device. Nothing is uploaded, ever.",
+                false);
+        aboutFeature(privacy, "✓", Ui.VIOLET, "No account, no watermark",
+                "No sign-up, no login, no tracking and no watermark on "
+                        + "anything you create.", true);
+        aboutFeature(privacy, "◎", Ui.CYAN, "Tools work offline",
+                "Internet is used only to check for app updates from "
+                        + "GitHub. Every tool works with no connection.", true);
+
+        // Footer.
+        LinearLayout footer = Ui.card(this);
+        footer.setGravity(Gravity.CENTER_HORIZONTAL);
+        LinearLayout.LayoutParams footLp = Ui.wrapWrap();
+        footLp.gravity = Gravity.CENTER_HORIZONTAL;
+        footer.addView(styledTitle("Developer : Z.A.K", 18f, 0.08f, true),
+                footLp);
+        TextView footText = Ui.text(this,
+                "Made for form applicants.\nZyro Photo & PDF Tools, version "
+                        + version + ".",
+                13, Ui.MUTED, false);
+        footText.setGravity(Gravity.CENTER);
+        footText.setLineSpacing(0, 1.3f);
+        footer.addView(footText, Ui.withTop(Ui.matchWrap(), this, 8));
+        col.addView(footer, Ui.withTop(Ui.matchWrap(), this, 18));
 
         Button back = Ui.secondary(this, "Back to Settings");
         back.setOnClickListener(v -> showSettings());
