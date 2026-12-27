@@ -2109,6 +2109,9 @@ public class MainActivity extends Activity {
 
     private void setUpdateStatus(String s) {
         if (updateStatusView != null && screen.equals("settings")) {
+            // Locked to one line; longer messages shrink, never wrap.
+            updateStatusView.setTextSize(s.length() <= 52 ? 13f
+                    : s.length() <= 64 ? 11.5f : 10f);
             updateStatusView.setText(s);
         }
     }
@@ -2210,10 +2213,22 @@ public class MainActivity extends Activity {
         outer.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
         if (icon != 0) outer.addView(Ui.iconChip(this, icon, color));
         LinearLayout row = Ui.column(this);
-        row.addView(Ui.text(this, title, 15, Ui.TEXT, true));
-        if (sub != null) {
-            row.addView(Ui.text(this, sub, 13, Ui.MUTED, false),
-                    Ui.withTop(Ui.matchWrap(), this, 2));
+        if (icon == 0) {
+            // Clean text-only row: every line locked to one line,
+            // font shrinks just enough to fit, never ragged wrap.
+            row.addView(oneLine(title, 15f, 12f, Ui.TEXT, true));
+            if (sub != null) {
+                for (String line : sub.split("\n")) {
+                    row.addView(oneLine(line, 13f, 10f, Ui.MUTED, false),
+                            Ui.withTop(Ui.matchWrap(), this, 2));
+                }
+            }
+        } else {
+            row.addView(Ui.text(this, title, 15, Ui.TEXT, true));
+            if (sub != null) {
+                row.addView(Ui.text(this, sub, 13, Ui.MUTED, false),
+                        Ui.withTop(Ui.matchWrap(), this, 2));
+            }
         }
         LinearLayout.LayoutParams rp = Ui.weight1();
         if (icon != 0) rp.leftMargin = Ui.dp(this, 14);
@@ -2236,20 +2251,20 @@ public class MainActivity extends Activity {
                     getWindow().setNavigationBarColor(Ui.BG);
                     showSettings();
                 }), Ui.matchWrap());
-        settingsRow(appearance, Icons.APPEARANCE, Ui.VIOLET, "Theme",
+        settingsRow(appearance, "Theme",
                 "Follows your phone, or lock Light or Dark.", false);
 
         // Updates: GitHub Releases, background check, download once.
         LinearLayout updates = settingsGroup(col, "Updates");
-        settingsRow(updates, Icons.INFO, Ui.ACCENT, "Current version",
-                "Zyro Photo & PDF Tools " + Updater.currentVersionName(this)
+        settingsRow(updates, "Current version",
+                "Version " + Updater.currentVersionName(this)
                         + " (build " + Updater.currentVersionCode(this) + ")",
                 false);
         long last = Updater.prefs(this).getLong(Updater.KEY_LAST_CHECK, 0);
         String lastText = last <= 0 ? "Not checked yet"
                 : new SimpleDateFormat("d MMM, h:mm a", Locale.US)
                         .format(new Date(last));
-        settingsRow(updates, Icons.CLOCK, Ui.CYAN, "Last checked", lastText, true);
+        settingsRow(updates, "Last checked", lastText, true);
         CheckBox auto = check("Check in background automatically",
                 Updater.autoCheck(this));
         auto.setOnCheckedChangeListener((v, checked) -> {
@@ -2260,7 +2275,7 @@ public class MainActivity extends Activity {
                     : "Background update check off");
         });
         updates.addView(auto, Ui.withTop(Ui.matchWrap(), this, 6));
-        updateStatusView = Ui.text(this, updateStatusText(), 13, Ui.MUTED, false);
+        updateStatusView = oneLine(updateStatusText(), 13f, 10f, Ui.MUTED, false);
         updates.addView(updateStatusView, Ui.withTop(Ui.matchWrap(), this, 8));
         updateProgressBar = new ProgressBar(this, null,
                 android.R.attr.progressBarStyleHorizontal);
@@ -2274,12 +2289,9 @@ public class MainActivity extends Activity {
         updateActionBtn = Ui.primary(this, "Check for Updates");
         updateActionBtn.setOnClickListener(v -> onUpdateButton());
         updates.addView(updateActionBtn, Ui.withTop(Ui.matchWrap(), this, 12));
-        settingsRow(updates, Icons.UPDATE, Ui.ACCENT, "How updates work",
-                "Checked every 15 minutes in the background. Download "
-                        + "progress shows in the notification, even in other "
-                        + "apps. A downloaded update is kept on the phone and "
-                        + "never downloads again. Internet is used only for "
-                        + "updates; tools stay offline.",
+        settingsRow(updates, "How updates work",
+                "Every 15 minutes. Progress in notification.\n"
+                        + "Download once. Internet for updates only.",
                 true);
         refreshUpdateButton();
         refreshUpdateUiFromState();
@@ -2290,9 +2302,10 @@ public class MainActivity extends Activity {
         policy.setOnClickListener(v -> showPrivacy());
         privacy.addView(policy, Ui.matchWrap());
         int historyCount = HistoryStore.load(this).size();
-        settingsRow(privacy, Icons.FOLDER, Ui.ORANGE, "Saved files",
-                "Pictures/ZyroTools and Documents/ZyroTools on this phone. "
-                        + historyCount + " file(s) in History.", true);
+        settingsRow(privacy, "Saved files",
+                "Pictures/ZyroTools \u00b7 Documents/ZyroTools\n"
+                        + historyCount + " file(s) in History on this phone.",
+                true);
         Button clear = Ui.secondary(this, "Clear History List");
         clear.setOnClickListener(v -> new AlertDialog.Builder(this)
                 .setTitle("Clear History list?")
@@ -2368,7 +2381,7 @@ public class MainActivity extends Activity {
                     .getString(Updater.KEY_DL_NAME, "")
                     + " downloaded. Tap Install when ready.";
         }
-        return "Tap Check for Updates, or let the background check do it.";
+        return "Tap Check for Updates, or wait for background check.";
     }
 
     private void showPrivacy() {
