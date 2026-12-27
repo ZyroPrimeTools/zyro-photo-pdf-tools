@@ -1,4 +1,4 @@
-# Zyro Photo & PDF Tools: v2.0.13
+# Zyro Photo & PDF Tools: v2.0.14
 
 **Other apps shrink photos. Zyro passes forms.**
 
@@ -6,13 +6,27 @@ A premium, fully **offline** Android app (Liquid Glass design, dark + light,
 no green, no login, no server, zero running cost). Every tool is real and
 fully usable in this build: nothing is locked or faked.
 
-- Package: `com.zyro.phototools` · Version: 2.0.13 (versionCode 15)
+- Package: `com.zyro.phototools` · Version: 2.0.14 (versionCode 16)
 - Min Android: 10 (API 29) · Target: Android 14 (API 34)
-- APK: `dist/Zyro-Photo-PDF-Tools-v2.0.13.apk`
+- APK: `dist/Zyro-Photo-PDF-Tools-v2.0.14.apk`
 - Design: Apple Liquid Glass material + Google clean search/labels +
   Meta friendly rounded shapes (share only after a result) + Microsoft
   precise tool grid and command buttons. Mockups: `branding/logo-options-v2/`
   (`four-companies-fusion-v2.png`, `liquid-glass-concept.png`).
+
+## What's new in v2.0.14
+
+- Smooth premium updates: download progress shows in the notification
+  (percent, size and speed) even while using other apps, then morphs
+  into "Update ready" with an Install action. In the app, a premium
+  dialog offers Install Now / Later, Settings shows a live progress bar,
+  and returning from the install-permission screen resumes the install
+  automatically. Failure shows a Retry action. One notification only,
+  never duplicates.
+- Faster receive: background check every 15 minutes (JobScheduler
+  minimum) plus a 15 minute app-start throttle; manual check is always
+  immediate. Raw `update.json` stays primary, no API rate limit.
+- Download-once and package/version/signing verification unchanged.
 
 ## What's new in v2.0.13
 
