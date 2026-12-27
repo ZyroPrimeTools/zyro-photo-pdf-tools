@@ -32,8 +32,39 @@ public final class UpdateLogic {
         public String notes = "";
 
         public boolean usable() {
-            return versionCode > 0 && apkUrl.startsWith("https://")
+            return versionCode > 0 && isAllowedDownloadUrl(apkUrl)
                     && apkName.toLowerCase().endsWith(".apk");
+        }
+    }
+
+    /**
+     * Host pin for the APK download: https on github.com or any
+     * *.githubusercontent.com host (release assets redirect there).
+     * Anything else, including lookalikes such as evilgithub.com or
+     * github.com.evil.example, is refused before a byte is fetched.
+     */
+    public static boolean isAllowedDownloadUrl(String url) {
+        String host = httpsHost(url);
+        return host != null && (host.equals("github.com")
+                || host.endsWith(".githubusercontent.com"));
+    }
+
+    /** Host pin for update metadata: download hosts plus api.github.com. */
+    public static boolean isAllowedUpdateUrl(String url) {
+        String host = httpsHost(url);
+        return host != null && (host.equals("api.github.com")
+                || isAllowedDownloadUrl(url));
+    }
+
+    private static String httpsHost(String url) {
+        if (url == null) return null;
+        try {
+            java.net.URI u = new java.net.URI(url.trim());
+            if (!"https".equalsIgnoreCase(u.getScheme())) return null;
+            String host = u.getHost();
+            return host == null ? null : host.toLowerCase(java.util.Locale.US);
+        } catch (Exception e) {
+            return null;
         }
     }
 
