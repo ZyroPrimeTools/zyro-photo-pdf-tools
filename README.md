@@ -1,4 +1,4 @@
-# Zyro Photo & PDF Tools: v2.0.9
+# Zyro Photo & PDF Tools: v2.0.10
 
 **Other apps shrink photos. Zyro passes forms.**
 
@@ -6,13 +6,24 @@ A premium, fully **offline** Android app (Liquid Glass design, dark + light,
 no green, no login, no server, zero running cost). Every tool is real and
 fully usable in this build: nothing is locked or faked.
 
-- Package: `com.zyro.phototools` · Version: 2.0.9 (versionCode 11)
+- Package: `com.zyro.phototools` · Version: 2.0.10 (versionCode 12)
 - Min Android: 10 (API 29) · Target: Android 14 (API 34)
-- APK: `dist/Zyro-Photo-PDF-Tools-v2.0.9.apk`
+- APK: `dist/Zyro-Photo-PDF-Tools-v2.0.10.apk`
 - Design: Apple Liquid Glass material + Google clean search/labels +
   Meta friendly rounded shapes (share only after a result) + Microsoft
   precise tool grid and command buttons. Mockups: `branding/logo-options-v2/`
   (`four-companies-fusion-v2.png`, `liquid-glass-concept.png`).
+
+## What's new in v2.0.10
+
+- Premium About screen, opened from Settings -> About Zyro: liquid logo,
+  ZYRO in Orbitron gradient exact center, version and tagline,
+  "Developer : Z.A.K" gradient card, and every real feature grouped in
+  premium glass cards with icon chips: Form Pass (presets, exact size,
+  checker report, complete Form Pack), Photo Size Reducer, Passport
+  Photo, Resize and Convert, Image to PDF, PDF to Images, History,
+  Search tools, Appearance, in-app updates, honest Premium status and
+  Privacy. Back returns to Settings. Nothing else changed.
 
 ## What's new in v2.0.9
 
@@ -170,7 +181,7 @@ Files save together in `Pictures/ZyroTools/FormPack_<Form>_<id>/`
 
 ## Install and test on your phone
 
-1. Send `Zyro-Photo-PDF-Tools-v2.0.9.apk` to your phone and tap it.
+1. Send `Zyro-Photo-PDF-Tools-v2.0.10.apk` to your phone and tap it.
    It updates over v1.0.0 (same package + signing key).
 2. Allow **Install unknown apps** if Android asks, then Install → Open.
 3. Test: Home search filters tools; open **Form Pass → IBPS**, pick any
